@@ -11,6 +11,7 @@ public class Player {
     private int balance;
     public int position;
     private boolean isBankrupt;
+    private int lastDiceRoll;
 
     //2.Tài sản
     private List<PropertySquare> ownedProperties;
@@ -27,6 +28,7 @@ public class Player {
         this.position = 0;
         this.balance = 200;
         this.isBankrupt = false;
+        this.lastDiceRoll = 0;
         this.inJail = false;
         this.ownedProperties = new ArrayList<>();
     }
@@ -71,6 +73,8 @@ public class Player {
     public int getBalance() { return balance; }
     public int getPosition() { return position; }
     public boolean isBankrupt() { return isBankrupt; }
+    public int getLastDiceRoll() { return lastDiceRoll; }
+    public void setLastDiceRoll(int lastDiceRoll) { this.lastDiceRoll = lastDiceRoll; }
 
     //Các phương thức cho ô Jail
     public boolean isInJail() { return inJail; }
