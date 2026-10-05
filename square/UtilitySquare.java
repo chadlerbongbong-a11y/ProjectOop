@@ -15,6 +15,7 @@ public class UtilitySquare extends PropertySquare {
         this(position, name, UTILITY_PRICE);
     }
 // 1. Hàm tính tiền thuê dựa trên số lượng công ty tiện ích mà chủ sở hữu sở hữu
+    @Override
     public int getRent(int diceRoll) {
         int utilityCount = 0;
         Player owner = getOwner();
