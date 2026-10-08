@@ -1,6 +1,6 @@
 package ProjectOop.square;
 import  ProjectOop.player.*;
-import ProjectOop.square.Square;
+
 
 public class TaxSquare extends Square {
     private int taxAmount;
