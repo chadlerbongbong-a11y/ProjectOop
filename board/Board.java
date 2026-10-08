@@ -1,0 +1,18 @@
+package ProjectOop.board;
+
+import ProjectOop.square.*;
+
+public class Board {
+    // Tao mang square
+    private Square[] squares;
+    public Board() {
+        squares = new Square[40];
+        initializeBoard();
+    }
+    // Ham khoi tao cac o
+    private void initializeBoard() {
+        squares[0] = new Square(0,"GO");
+         
+    }
+
+}
