@@ -60,14 +60,6 @@ public class Player {
         }
         return false;
     }
-    public void buyProperty(PropertySquare property)// cái này đợi gói Square
-    {
-        /*cái này nếu lần 1 thì chỉ được mua 1 , nếu vào trùng sau thì sẽ nâng cấp nếu muốn hay không
-       với cả 4 lần nâng cấp sẽ thành khách sạn với giá cao gấp đôi và không nâng khách sạn nữa()
-       có cả mua bán nhà nữa cơ, nma t vẫn chưa làm vì đợi square
-        */
-    }
-
     //7.GETTER và SETTER
     public String getName() { return name; }
     public int getBalance() { return balance; }

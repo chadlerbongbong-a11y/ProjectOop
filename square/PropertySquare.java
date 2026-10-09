@@ -43,12 +43,6 @@ public class PropertySquare extends AssetSquare {
     //4. Các hàm xử lý cho lựa chọn của người chơi
     // Logic cho tương tác cài sau khi có UI
 
-    
-    // Thực hiện mua đất
-    public boolean buyProperty(Player p) {
-        return buyAsset(p);
-    }
-
     // Kiểm tra có thể nâng cáp
     public boolean canUpgrade(Player p) {
         return getOwner() == p && houseLevel < 5 && p.getBalance() >= houseCost;

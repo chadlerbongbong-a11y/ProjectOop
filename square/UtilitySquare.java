@@ -53,8 +53,4 @@ public class UtilitySquare extends AssetSquare {
             }
         }
     }
-
-    public boolean buyUtility(Player p) {
-        return buyAsset(p);
-    }
 }
