@@ -7,51 +7,57 @@ import java.util.List;
 public class Player {
 
     //1.Thông tin ban đầu
-    public String name;
+    private String name;
     private int balance;
-    public int position;
+    private int position;
     private boolean isBankrupt;
     private int lastDiceRoll;
 
     //2.Tài sản
     private List<AssetSquare> ownedAssets;
-    private int getOutOfJailFreeTickets;
+    private int outOfJailFreeTickets;
 
     //3.Đi tù
     private boolean inJail;
     private int turnsInJail;
 
-    //4.constructor của 1 player
+    //4.Constructor của 1 player (khởi tạo đầy đủ)
     public Player(String name)
     {
         this.name = name;
         this.position = 0;
-        this.balance = 200;
+        this.balance = 200; // Tiền bắt đầu sau này cân bằng lại
         this.isBankrupt = false;
         this.lastDiceRoll = 0;
+
         this.inJail = false;
+        this.turnsInJail = 0;
+
         this.ownedAssets = new ArrayList<>();
+        this.outOfJailFreeTickets = 0;
     }
 
-    //5.di chuyển
+    //5.Di chuyển
+    //Mấy hàm này chắc chắn phải sửa
     public void move(int step)
     {
         int newPosition = this.position + step; // không thay đổi position ngay
         if(newPosition >=40){
             passGo();
         }
-        this.position = newPosition % 40;
+        this.position = (this.position + step % 40 + 40) % 40;
     }
     public void passGo()//để riêng vì có thể sẽ có thẻ tới ô bắt đầu
     {
         balance += 200;
-        System.out.println(this.name + " đã đi hết 40 ô");
     }
-    //6.tài chính
+
+    //6.Tài chính
     public void addMoney(int amount)//tăng tiền
     {
         this.balance += amount;
     }
+
     public boolean deductMoney(int amount)//trừ tiền
     {
         if(this.balance >= amount){ //Số dư sẽ trừ cả khi bằng lượng trừ đi
@@ -59,13 +65,6 @@ public class Player {
             return true;
         }
         return false;
-    }
-    public void buyProperty(PropertySquare property)// cái này đợi gói Square
-    {
-        /*cái này nếu lần 1 thì chỉ được mua 1 , nếu vào trùng sau thì sẽ nâng cấp nếu muốn hay không
-       với cả 4 lần nâng cấp sẽ thành khách sạn với giá cao gấp đôi và không nâng khách sạn nữa()
-       có cả mua bán nhà nữa cơ, nma t vẫn chưa làm vì đợi square
-        */
     }
 
     //7.GETTER và SETTER
@@ -76,25 +75,35 @@ public class Player {
     public int getLastDiceRoll() { return lastDiceRoll; }
     public void setLastDiceRoll(int lastDiceRoll) { this.lastDiceRoll = lastDiceRoll; }
 
+    public void setName(String name) { this.name = name; }
+    public void setPosition(int position) { this.position = position;}
+
     //Các phương thức cho ô Jail
     public boolean isInJail() { return inJail; }
     public void setInJail(boolean inJail) { this.inJail = inJail; }
     public int getTurnsInJail() { return turnsInJail; }
     public void setTurnsInJail(int turnsInJail) { this.turnsInJail = turnsInJail; }
+
+    //Các phương thc tài sản
     public void setBankrupt(boolean isBankrupt) { this.isBankrupt = isBankrupt; }
     public List<AssetSquare> getOwnedAssets() { return ownedAssets; }
     public void addAsset(AssetSquare asset) {
         this.ownedAssets.add(asset);
     }
+    public boolean removeAsset(AssetSquare asset) {
+        return this.ownedAssets.remove(asset);
+    }
 
     //Quản lý thẻ ra tù
-    public int getGetOutOfJailTicket() { return getOutOfJailFreeTickets; }
-    public void addGetOutOfJailTicket() { this.getOutOfJailFreeTickets++; }
-    public boolean useGetOutOfJailTicket() {
-        if(this.getOutOfJailFreeTickets > 0) {
-            this.getOutOfJailFreeTickets--;
+    public int getOutOfJailTicket() { return outOfJailFreeTickets; }
+    public void addOutOfJailTicket() { this.outOfJailFreeTickets++; }
+    public boolean useOutOfJailTicket() {
+        if(this.outOfJailFreeTickets > 0) {
+            this.outOfJailFreeTickets--;
             return true;
         }
         return false;
     }
+
+
 }

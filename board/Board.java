@@ -11,6 +11,7 @@ public class Board {
     }
     // Ham khoi tao cac o
     private void initializeBoard() {
+        // Ô GO
         squares[0] = new GoSquare(0,"GO");
          
     }

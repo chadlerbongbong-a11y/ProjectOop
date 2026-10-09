@@ -10,13 +10,18 @@ public class TaxSquare extends Square {
         this.taxAmount = taxAmount;
     }
     @Override 
-    // Ham tru tien
+    // Hàm trừ tiền
      public void applyEffect(Player p) {
-        p.deductMoney(taxAmount);
+        // Để tạm bankrupt như này
+        if (p.deductMoney(taxAmount)) {}
+        else {
+            p.deductMoney(p.getBalance());
+            p.setBankrupt(true);
+        }
     }
-    // Ham tra ve tien thue
+
+    // Ham trả về tiền thuế
     public int getTaxAmount() {
         return taxAmount;
     }
-    
 }

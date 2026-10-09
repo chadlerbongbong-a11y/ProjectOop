@@ -18,36 +18,15 @@ public class PropertySquare extends AssetSquare {
     }
 
     //2. Tính tiền thuê nhà
-    public int getRent () {
+    @Override
+    public int calculateRent (Player visitor) {
         if (houseLevel < 0 || houseLevel >= RENT_MULTIPLIERS.length) { return baseRent; } // Tránh lỗi truy cập ngoài mảng (nếu có)
+
         return baseRent * RENT_MULTIPLIERS[houseLevel];
     }
 
-    //3. Hiệu ứng xử lý khi có người đặt chân vào ô đất
-    @Override
-    public void applyEffect(Player p) {
-        Player owner = getOwner();
-        if(owner != null && p != owner) {
-            int rent = getRent();
-            if(p.deductMoney(rent)) {
-                owner.addMoney(rent);
-            }
-            else {
-                owner.addMoney(p.getBalance());
-                p.deductMoney(p.getBalance());
-                p.setBankrupt(true);
-            }
-        }
-    }
-
-    //4. Các hàm xử lý cho lựa chọn của người chơi
+    //3. Các hàm xử lý cho lựa chọn của người chơi
     // Logic cho tương tác cài sau khi có UI
-
-    
-    // Thực hiện mua đất
-    public boolean buyProperty(Player p) {
-        return buyAsset(p);
-    }
 
     // Kiểm tra có thể nâng cáp
     public boolean canUpgrade(Player p) {

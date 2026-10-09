@@ -15,46 +15,29 @@ public class UtilitySquare extends AssetSquare {
         this(position, name, UTILITY_PRICE);
     }
 
-// 1. Hàm tính tiền thuê dựa trên số lượng công ty tiện ích mà chủ sở hữu sở hữu
-    public int getRent(int diceRoll) {
-        int utilityCount = 0;
-        Player owner = getOwner();
-        if (owner != null) {
-            for (AssetSquare square : owner.getOwnedAssets()) {
+    // 1. Hàm tính tiền thuê dựa trên số lượng công ty tiện ích mà chủ sở hữu sở hữu
+    @Override
+    public int calculateRent(Player visitor) {
+        int utilityCount = countOwnedUtilities();
+        int diceRoll = visitor.getLastDiceRoll();
 
-                if (square instanceof UtilitySquare) { // Duyệt các ô Asset đã sở hữu xem có phải là UtilitySquare không 
-                    utilityCount++;
-                }
-            }
-        }
         // Phép toán 3 ngôi xác định xem hệ số cần dùng
-        int multiplier = utilityCount == 2
-                ? BOTH_UTILITIES_MULTIPLIER
-                : ONE_UTILITY_MULTIPLIER;
+        int multiplier = utilityCount == 2 ? BOTH_UTILITIES_MULTIPLIER : ONE_UTILITY_MULTIPLIER;
         return diceRoll * multiplier;
     }
 
-// 2. Hiệu ứng xử lý khi có ngươi chơi đặt chân vào ô  tiện ích
-    @Override
-    public void applyEffect(Player p) {
+    // Hàm phụ trợ nội bộ để đếm số tiện ích chủ sở hữu đang có
+    private int countOwnedUtilities() {
         Player owner = getOwner();
-        if (owner != null && p != owner) {
-            int diceRoll = p.getLastDiceRoll();
-            if (diceRoll < 2 || diceRoll > 12) {
-                return;
-            }
-            int rent = getRent(diceRoll);
-            if (p.deductMoney(rent)) {
-                owner.addMoney(rent);
-            } else {
-                owner.addMoney(p.getBalance());
-                p.deductMoney(p.getBalance());
-                p.setBankrupt(true);
+        if (owner == null) return 0;
+
+        int count = 0;
+        for (AssetSquare asset : owner.getOwnedAssets()) {
+            if (asset instanceof UtilitySquare) {
+                count++;
             }
         }
+        return count;
     }
 
-    public boolean buyUtility(Player p) {
-        return buyAsset(p);
-    }
 }

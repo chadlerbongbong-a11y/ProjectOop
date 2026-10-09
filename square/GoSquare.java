@@ -7,7 +7,5 @@ public class GoSquare extends Square{
     }
 
     @Override 
-    public void applyEffect(Player p) {
-        p.addMoney(200);
-    }
+    public void applyEffect(Player p) { }
 }

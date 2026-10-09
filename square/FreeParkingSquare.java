@@ -9,6 +9,5 @@ public class FreeParkingSquare extends Square {
     }
 
     @Override
-    public void applyEffect(Player p) {
-    }
+    public void applyEffect(Player p) { }
 }

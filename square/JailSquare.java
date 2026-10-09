@@ -20,7 +20,7 @@ public class JailSquare extends Square {
     public void applyEffect(Player p) {
         // Rơi trúng ô 'Vào tù' (ô 30) -> Bắt buộc bị áp giải đến ô số 10 và đổi trạng thái
         if(isGoToJail) {
-            p.position = JAIL_POSITION;
+            p.setPosition(JAIL_POSITION);
             p.setInJail(true);
             p.setTurnsInJail(0);
         }
@@ -43,7 +43,7 @@ public class JailSquare extends Square {
 
     // Lựa chọn 2: Dùng thẻ miễn phí ra tù (nếu có)
     public boolean useTicketToFree(Player p) {
-        if(p.isInJail() && p.useGetOutOfJailTicket()) {
+        if(p.isInJail() && p.useOutOfJailTicket()) {
             p.setInJail(false);
             p.setTurnsInJail(0);
             return true;

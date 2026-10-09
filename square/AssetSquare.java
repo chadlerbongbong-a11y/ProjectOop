@@ -1,7 +1,6 @@
 package ProjectOop.square;
 
 import ProjectOop.player.*;
-import player.Player;
 
 public abstract class AssetSquare extends Square {
     private final int price; // Giá mua của ô tài sản
@@ -10,6 +9,25 @@ public abstract class AssetSquare extends Square {
         super(position, name);
         this.price = price;
         this.owner = null;
+    }
+
+    // Hàm abstract tính tiền thuê nhà
+    public abstract int calculateRent(Player visitor);
+
+    @Override
+    public void applyEffect(Player p) {
+        if (owner != null && p != owner) {
+            int rent = calculateRent(p); // Gọi hàm abstract ở đây
+
+            if (p.deductMoney(rent)) {
+                owner.addMoney(rent);
+            }
+            else { // Logic phá sản sau này có thể sẽ khác
+                owner.addMoney(p.getBalance());
+                p.deductMoney(p.getBalance());
+                p.setBankrupt(true);
+            }
+        }
     }
 
     // Kiểm tra có thể mua ô này không
@@ -27,7 +45,7 @@ public abstract class AssetSquare extends Square {
         return false;
     }
 
- // GETTER và SETTER
+    // GETTER và SETTER
     public Player getOwner() { return owner; }
     public int getPrice() { return price; }
 }
