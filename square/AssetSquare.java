@@ -1,7 +1,7 @@
 package ProjectOop.square;
 
 import ProjectOop.player.*;
-import player.Player;
+
 
 public abstract class AssetSquare extends Square {
     private final int price; // Giá mua của ô tài sản
