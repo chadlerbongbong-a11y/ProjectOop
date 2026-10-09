@@ -106,12 +106,14 @@ Bàn cờ chuẩn gồm **40 ô** (đánh chỉ số từ `0` đến `39`, đi t
 ## 5. Phân Tách Trách Nhiệm Thiết Kế Hướng Đối Tượng (OOP Mapping)
 * **`square`:**
     * `Square` (abstract): Quản lý vị trí, tên, hàm `applyEffect(Player p)`.
-    * `PropertySquare`: Quản lý giá mua, giá nhà, cấp nhà, mảng nhân giá thuê, chủ sở hữu.
+    * `AssetSquare`: Lớp cha của các ô có thể sở hữu, quản lý giá mua và chủ sở hữu.
+    * `PropertySquare`: Quản lý giá nhà, cấp nhà và hệ số tiền thuê; kế thừa quyền sở hữu từ `AssetSquare`.
+    * `UtilitySquare`: Ô tài sản có tiền thuê phụ thuộc vào điểm xúc xắc và số tiện ích chủ sở hữu nắm giữ.
     * `JailSquare`: Phân loại ô 10 hay ô 30, logic nộp bảo lãnh, thẻ ra tù.
 * **`board`:**
     * Khởi tạo mảng `Square[] board = new Square[40];` với đầy đủ thông số 40 ô.
     * Cung cấp các hàm tìm kiếm ô, kiểm tra sở hữu đủ bộ màu (`hasColorGroup`).
 * **`player`:**
-    * Quản lý tiền tệ, vị trí hiện tại, danh sách tài sản (`List<PropertySquare>`), trạng thái tù (`inJail`, `turnsInJail`), thẻ ra tù.
+    * Quản lý tiền tệ, vị trí hiện tại, danh sách tài sản (`List<AssetSquare>`), trạng thái tù (`inJail`, `turnsInJail`), thẻ ra tù.
 * **`controller` / `game`:**
     * Vòng lặp trò chơi (`game loop`), quản lý lượt đi, tích hợp xúc xắc, điều phối tương tác Console/UI và xử lý phá sản/đấu giá.

@@ -2,27 +2,27 @@ package ProjectOop.square;
 
 import ProjectOop.player.*;
 
-public class UtilitySquare extends PropertySquare {
+public class UtilitySquare extends AssetSquare {
     public static final int UTILITY_PRICE = 150; // Giá mua của công ty tiện ích
     private static final int ONE_UTILITY_MULTIPLIER = 4; // Hệ số nhân tiền thuê khi chủ sở hữu có 1 công ty tiện ích
     private static final int BOTH_UTILITIES_MULTIPLIER = 10; // Hệ số nhân tiền thuê khi chủ sở hữu có cả 2 công ty tiện ích
 
     public UtilitySquare(int position, String name, int price) {
-        super(position, name, price, 0, 0);
+        super(position, name, price);
     }
 
     public UtilitySquare(int position, String name) {
         this(position, name, UTILITY_PRICE);
     }
+
 // 1. Hàm tính tiền thuê dựa trên số lượng công ty tiện ích mà chủ sở hữu sở hữu
-    @Override
     public int getRent(int diceRoll) {
         int utilityCount = 0;
         Player owner = getOwner();
         if (owner != null) {
-            for (PropertySquare square : owner.getOwnedProperties()) {
-                // Duyệt các ô Property đã sở hữu xem có phải là UtilitySquare không 
-                if (square instanceof UtilitySquare) {
+            for (AssetSquare square : owner.getOwnedAssets()) {
+
+                if (square instanceof UtilitySquare) { // Duyệt các ô Asset đã sở hữu xem có phải là UtilitySquare không 
                     utilityCount++;
                 }
             }
@@ -33,6 +33,7 @@ public class UtilitySquare extends PropertySquare {
                 : ONE_UTILITY_MULTIPLIER;
         return diceRoll * multiplier;
     }
+
 // 2. Hiệu ứng xử lý khi có ngươi chơi đặt chân vào ô  tiện ích
     @Override
     public void applyEffect(Player p) {
@@ -54,16 +55,6 @@ public class UtilitySquare extends PropertySquare {
     }
 
     public boolean buyUtility(Player p) {
-        return buyProperty(p);
-    }
-// 3. UtilitySquare không có nâng cấp
-    @Override
-    public boolean canUpgrade(Player p) {
-        return false;
-    }
-
-    @Override
-    public boolean upgrade(Player p) {
-        return false;
+        return buyAsset(p);
     }
 }

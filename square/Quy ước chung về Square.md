@@ -18,7 +18,9 @@ Package `ProjectOop.square` quản lý toàn bộ 40 ô trên bàn cờ Monopoly
 ## 2. Trạng Thái Hiện Tại Của Package
 
 * `Square`: Lớp cha trừu tượng lưu vị trí (`position`), tên (`name`) và phương thức trừu tượng `applyEffect(Player p)`.
-* `PropertySquare`: Quản lý đất màu, cấp nhà (0 đến 5), hệ số tiền thuê và các hàm mua đất, nâng cấp nhà.
+* `AssetSquare`: Lớp cha của các ô có thể sở hữu, quản lý giá mua, chủ sở hữu và thao tác mua chung.
+* `PropertySquare`: Quản lý đất màu, cấp nhà (0 đến 5), hệ số tiền thuê và nâng cấp nhà.
+* `UtilitySquare`: Một loại `AssetSquare` độc lập với `PropertySquare`, tính tiền thuê theo xúc xắc và số tiện ích đã sở hữu.
 * `JailSquare`: Phân biệt ô Vào tù và ô Thăm tù, các hàm nộp tiền bảo lãnh và dùng thẻ ra tù.
 
 ---

@@ -26,7 +26,9 @@ Một hệ thống lõi (Core Engine) cho game board game theo phong cách Cờ 
 ┃ ┃ ┗ 📂 assets                # Ảnh nền bàn cờ (board_bg.png)
 ┃ ┣ 📂 square                  # Các ô trên bàn cờ
 ┃ ┃ ┣ 📜 Square.java           # Abstract Class
+┃ ┃ ┣ 📜 AssetSquare.java      # Ô có thể sở hữu
 ┃ ┃ ┣ 📜 PropertySquare.java   # Ô đất
+┃ ┃ ┣ 📜 UtilitySquare.java    # Ô tiện ích
 ┃ ┃ ┣ 📜 JailSquare.java       # Ô nhà tù
 ┃ ┃ ┗ 📂 assets                # Icon nhà, khách sạn, thẻ cơ hội
 ┃ ┗ 📂 dice                    # Bộ sinh số ngẫu nhiên

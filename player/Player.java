@@ -14,7 +14,7 @@ public class Player {
     private int lastDiceRoll;
 
     //2.Tài sản
-    private List<PropertySquare> ownedProperties;
+    private List<AssetSquare> ownedAssets;
     private int getOutOfJailFreeTickets;
 
     //3.Đi tù
@@ -30,7 +30,7 @@ public class Player {
         this.isBankrupt = false;
         this.lastDiceRoll = 0;
         this.inJail = false;
-        this.ownedProperties = new ArrayList<>();
+        this.ownedAssets = new ArrayList<>();
     }
 
     //5.di chuyển
@@ -82,9 +82,9 @@ public class Player {
     public int getTurnsInJail() { return turnsInJail; }
     public void setTurnsInJail(int turnsInJail) { this.turnsInJail = turnsInJail; }
     public void setBankrupt(boolean isBankrupt) { this.isBankrupt = isBankrupt; }
-    public List<PropertySquare> getOwnedProperties() { return ownedProperties; }
-    public void addProperty(PropertySquare property) {
-        this.ownedProperties.add(property);
+    public List<AssetSquare> getOwnedAssets() { return ownedAssets; }
+    public void addAsset(AssetSquare asset) {
+        this.ownedAssets.add(asset);
     }
 
     //Quản lý thẻ ra tù
