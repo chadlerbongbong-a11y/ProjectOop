@@ -4,8 +4,7 @@ import ProjectOop.player.*;
 
 public class UtilitySquare extends AssetSquare {
     public static final int UTILITY_PRICE = 150; // Giá mua của công ty tiện ích
-    private static final int ONE_UTILITY_MULTIPLIER = 4; // Hệ số nhân tiền thuê khi chủ sở hữu có 1 công ty tiện ích
-    private static final int BOTH_UTILITIES_MULTIPLIER = 10; // Hệ số nhân tiền thuê khi chủ sở hữu có cả 2 công ty tiện ích
+    private static final int[] RENT_MULTIPLIERS_BY_COUNT = {0, 4, 10}; // Bảng giá thuê nhân theo số tiện ích sở hữu
 
     public UtilitySquare(int position, String name, int price) {
         super(position, name, price);
@@ -21,8 +20,9 @@ public class UtilitySquare extends AssetSquare {
         int utilityCount = countOwnedUtilities();
         int diceRoll = visitor.getLastDiceRoll();
 
-        // Phép toán 3 ngôi xác định xem hệ số cần dùng
-        int multiplier = utilityCount == 2 ? BOTH_UTILITIES_MULTIPLIER : ONE_UTILITY_MULTIPLIER;
+        // Dùng bảng tra cứu để tính tiền thuê nhà
+        int index = Math.min(utilityCount, RENT_MULTIPLIERS_BY_COUNT.length - 1); // Chặn chỉ số an toàn, tối đa lấy phần tử cuối cùng của mảng
+        int multiplier = RENT_MULTIPLIERS_BY_COUNT[index];
         return diceRoll * multiplier;
     }
 
