@@ -1,5 +1,5 @@
 package ProjectOop.dice;
-public class dice {
+public class Dice {
     
     public int roll()
     {

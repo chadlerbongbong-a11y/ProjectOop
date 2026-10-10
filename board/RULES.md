@@ -1,6 +1,6 @@
 # TÀI LIỆU LUẬT CHƠI VÀ THÔNG SỐ CỜ TỶ PHÚ (MONOPOLY)
 
-Tài liệu quy chuẩn logic trò chơi dành cho việc phát triển các package: `board`, `square`, `player`, `dice` và `controller`.
+Tài liệu quy chuẩn logic trò chơi dành cho việc phát triển các package: `board`, `square`, `player`, `Dice` và `controller`.
 
 ---
 
