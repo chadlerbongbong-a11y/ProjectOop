@@ -16,6 +16,11 @@ public class RailroadSquare extends AssetSquare {
 
     @Override
     public int calculateRent(Player visitor) {
+        // Đang thế chấp thì không thu tiền thuê
+        if (isMortgaged()) {
+            return 0;
+        }
+
         int railroadCount = countOwnedRailroads();
 
         // Dùng bảng tra cứu để tính tiền thuê

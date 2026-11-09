@@ -27,6 +27,11 @@ public class PropertySquare extends AssetSquare {
     // 2. Tính tiền thuê nhà
     @Override
     public int calculateRent(Player visitor) {
+        // Đất đang thế chấp không được thu tiền thuê
+        if (isMortgaged()) {
+            return 0;
+        }
+
         if (houseLevel < 0 || houseLevel >= RENT_MULTIPLIERS.length) {
             return baseRent;
         } // Tránh lỗi truy cập ngoài mảng (nếu có)
@@ -46,10 +51,41 @@ public class PropertySquare extends AssetSquare {
     // 3. Các hàm xử lý cho lựa chọn của người chơi
     // Logic cho tương tác cài sau khi có UI
 
+    // Kiểm tra có thể thế chấp
+    @Override
+    public boolean canMortgage() {
+        if (!super.canMortgage()) {
+            return false;
+        }
+
+        // Không được thế chấp nếu ô này đang có nhà
+        if (houseLevel > 0) {
+            return false;
+        }
+
+        // Không được thế chấp nếu các ô khác cùng bộ màu đang có nhà
+        Player owner = getOwner();
+        if (owner != null && colorGroup != null) {
+            List<PropertySquare> groupProperties = owner.getOwnedPropertiesByColorGroup(colorGroup);
+            for (PropertySquare prop : groupProperties) {
+                if (prop.getHouseLevel() > 0) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
     // Kiểm tra có thể nâng cấp
     public boolean canUpgrade(Player p) {
         // Phải là chủ sở hữu, chưa đạt cấp tối đa (5: khách sạn) và có đủ tiền
         if (getOwner() != p || houseLevel >= 5 || p.getBalance() < houseCost) {
+            return false;
+        }
+
+        // Không thể nâng cấp nếu bản thân ô này đang bị thế chấp
+        if (isMortgaged()) {
             return false;
         }
 
@@ -58,9 +94,13 @@ public class PropertySquare extends AssetSquare {
             return false;
         }
 
-        // Quy tắc xây đều tay: không được nâng cấp nếu có ô khác cùng bộ màu có số nhà thấp hơn ô này
         List<PropertySquare> groupProperties = p.getOwnedPropertiesByColorGroup(colorGroup);
         for (PropertySquare prop : groupProperties) {
+            // Không được nâng cấp nếu có ô cùng bộ màu đang bị thế chấp
+            if (prop.isMortgaged()) {
+                return false;
+            }
+            // Quy tắc xây đều tay: không được nâng cấp nếu có ô khác cùng bộ màu có số nhà thấp hơn ô này
             if (prop.getHouseLevel() < this.houseLevel) {
                 return false;
             }

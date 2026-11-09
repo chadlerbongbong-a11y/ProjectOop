@@ -17,6 +17,11 @@ public class UtilitySquare extends AssetSquare {
     // 1. Hàm tính tiền thuê dựa trên số lượng công ty tiện ích mà chủ sở hữu sở hữu
     @Override
     public int calculateRent(Player visitor) {
+        // Đang thế chấp thì không thu tiền thuê
+        if (isMortgaged()) {
+            return 0;
+        }
+
         int utilityCount = countOwnedUtilities();
         int diceRoll = visitor.getLastDiceRoll();
 

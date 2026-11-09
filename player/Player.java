@@ -114,6 +114,17 @@ public class Player {
         return getOwnedPropertiesByColorGroup(colorGroup).size() == colorGroup.getTotalProperties();
     }
 
+    // Quản lý tài sản thế chấp
+    public List<AssetSquare> getMortgagedAssets() {
+        List<AssetSquare> result = new ArrayList<>();
+        for (AssetSquare asset : ownedAssets) {
+            if (asset.isMortgaged()) {
+                result.add(asset);
+            }
+        }
+        return result;
+    }
+
     //Quản lý thẻ ra tù
     public int getOutOfJailTicket() { return outOfJailFreeTickets; }
     public void addOutOfJailTicket() { this.outOfJailFreeTickets++; }
