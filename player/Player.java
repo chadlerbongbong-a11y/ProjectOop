@@ -84,7 +84,7 @@ public class Player {
     public int getTurnsInJail() { return turnsInJail; }
     public void setTurnsInJail(int turnsInJail) { this.turnsInJail = turnsInJail; }
 
-    //Các phương thc tài sản
+    //Các phương thức tài sản
     public void setBankrupt(boolean isBankrupt) { this.isBankrupt = isBankrupt; }
     public List<AssetSquare> getOwnedAssets() { return ownedAssets; }
     public void addAsset(AssetSquare asset) {
@@ -92,6 +92,26 @@ public class Player {
     }
     public boolean removeAsset(AssetSquare asset) {
         return this.ownedAssets.remove(asset);
+    }
+
+    // Quản lý ô đất theo nhóm màu
+    public List<PropertySquare> getOwnedPropertiesByColorGroup(ColorGroup colorGroup) {
+        List<PropertySquare> result = new ArrayList<>();
+        if (colorGroup == null) return result;
+        for (AssetSquare asset : ownedAssets) {
+            if (asset instanceof PropertySquare) {
+                PropertySquare prop = (PropertySquare) asset;
+                if (prop.getColorGroup() == colorGroup) {
+                    result.add(prop);
+                }
+            }
+        }
+        return result;
+    }
+
+    public boolean hasFullColorGroup(ColorGroup colorGroup) {
+        if (colorGroup == null) return false;
+        return getOwnedPropertiesByColorGroup(colorGroup).size() == colorGroup.getTotalProperties();
     }
 
     //Quản lý thẻ ra tù

@@ -26,7 +26,7 @@ public class UtilitySquare extends AssetSquare {
         return diceRoll * multiplier;
     }
 
-    // Hàm phụ trợ nội bộ để đếm số tiện ích chủ sở hữu đang có
+    // 2. Hàm phụ trợ nội bộ để đếm số tiện ích chủ sở hữu đang có
     private int countOwnedUtilities() {
         Player owner = getOwner();
         if (owner == null) return 0;
