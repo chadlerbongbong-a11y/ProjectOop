@@ -1,10 +1,14 @@
 package ProjectOop.player;
 
+import ProjectOop.dice.Dice;
 import ProjectOop.square.*;
 import java.util.ArrayList;
 import java.util.List;
 
 public class Player {
+    public static final int PASS_GO_REWARD = 200; // Tiền thưởng khi qua hoặc dừng tại ô GO
+    public static final int JAIL_POSITION = 10;   // Vị trí ô tù trên bàn cờ
+    public static final int MAX_CONSECUTIVE_DOUBLES = 3; // Số lần đổ đôi tối đa trước khi bị phạt vào tù
 
     //1.Thông tin ban đầu
     private String name;
@@ -17,13 +21,13 @@ public class Player {
     private List<AssetSquare> ownedAssets;
     private int outOfJailFreeTickets;
 
-    //3.Đi tù
+    //3.Đi tù & Đổ đôi
     private boolean inJail;
     private int turnsInJail;
+    private int consecutiveDoubles; // Số lần đổ đôi liên tiếp trong lượt đi
 
     //4.Constructor của 1 player (khởi tạo đầy đủ)
-    public Player(String name)
-    {
+    public Player(String name) {
         this.name = name;
         this.position = 0;
         this.balance = 200; // Tiền bắt đầu sau này cân bằng lại
@@ -32,35 +36,81 @@ public class Player {
 
         this.inJail = false;
         this.turnsInJail = 0;
+        this.consecutiveDoubles = 0;
 
         this.ownedAssets = new ArrayList<>();
         this.outOfJailFreeTickets = 0;
     }
 
     //5.Di chuyển
-    //Mấy hàm này chắc chắn phải sửa
-    public void move(int step)
-    {
-        int newPosition = this.position + step; // không thay đổi position ngay
-        if(newPosition >=40){
+    public void move(int step) {
+        if (inJail) {
+            // Đang ở trong tù thì không thể di chuyển tự do trừ khi được thả
+            return;
+        }
+
+        int newPosition = this.position + step;
+        // Đi qua hoặc dừng đúng ô GO (ô 0) theo chiều tiến (step > 0)
+        if (step > 0 && newPosition >= 40) {
             passGo();
         }
-        this.position = (this.position + step % 40 + 40) % 40;
+        this.position = ((newPosition % 40) + 40) % 40;
     }
-    public void passGo()//để riêng vì có thể sẽ có thẻ tới ô bắt đầu
-    {
-        balance += 200;
+
+    public void passGo() {
+        addMoney(PASS_GO_REWARD);
+    }
+
+    // Di chuyển tới ô chỉ định (dành cho thẻ Cơ hội / Khí vận)
+    public void moveTo(int targetPosition, boolean canPassGo) {
+        targetPosition = ((targetPosition % 40) + 40) % 40;
+        // Nếu di chuyển tiến vượt qua ô GO thì được nhận tiền thưởng
+        if (canPassGo && targetPosition < this.position) {
+            passGo();
+        }
+        this.position = targetPosition;
+    }
+
+    // Bị tống vào tù (do ô 30, rút thẻ bài, hoặc đổ đôi 3 lần liên tiếp)
+    // Dịch chuyển thẳng tới ô tù (10) và TUYỆT ĐỐI KHÔNG được tính qua ô GO (+200)
+    public void sendToJail() {
+        this.position = JAIL_POSITION;
+        this.inJail = true;
+        this.turnsInJail = 0;
+        this.consecutiveDoubles = 0;
+    }
+
+    // Được thả tự do khỏi tù
+    public void releaseFromJail() {
+        this.inJail = false;
+        this.turnsInJail = 0;
+        this.consecutiveDoubles = 0;
+    }
+
+    // Xử lý kết quả xúc xắc & luật 3 lần double liên tiếp đi tù (Speeding rule)
+    public boolean handleDiceRoll(Dice dice) {
+        this.lastDiceRoll = dice.getTotal();
+
+        if (dice.isDouble()) {
+            this.consecutiveDoubles++;
+            if (this.consecutiveDoubles >= MAX_CONSECUTIVE_DOUBLES) {
+                sendToJail();
+                return true; // Bị tống vào tù do vi phạm tốc độ (speeding)
+            }
+        } else {
+            this.consecutiveDoubles = 0;
+        }
+
+        return false;
     }
 
     //6.Tài chính
-    public void addMoney(int amount)//tăng tiền
-    {
+    public void addMoney(int amount) {
         this.balance += amount;
     }
 
-    public boolean deductMoney(int amount)//trừ tiền
-    {
-        if(this.balance >= amount){ //Số dư sẽ trừ cả khi bằng lượng trừ đi
+    public boolean deductMoney(int amount) {
+        if (this.balance >= amount) {
             this.balance -= amount;
             return true;
         }
@@ -76,13 +126,18 @@ public class Player {
     public void setLastDiceRoll(int lastDiceRoll) { this.lastDiceRoll = lastDiceRoll; }
 
     public void setName(String name) { this.name = name; }
-    public void setPosition(int position) { this.position = position;}
+    public void setPosition(int position) { this.position = position; }
 
     //Các phương thức cho ô Jail
     public boolean isInJail() { return inJail; }
     public void setInJail(boolean inJail) { this.inJail = inJail; }
     public int getTurnsInJail() { return turnsInJail; }
     public void setTurnsInJail(int turnsInJail) { this.turnsInJail = turnsInJail; }
+
+    //Quản lý số lần đổ đôi liên tiếp
+    public int getConsecutiveDoubles() { return consecutiveDoubles; }
+    public void setConsecutiveDoubles(int consecutiveDoubles) { this.consecutiveDoubles = consecutiveDoubles; }
+    public void resetConsecutiveDoubles() { this.consecutiveDoubles = 0; }
 
     //Các phương thức tài sản
     public void setBankrupt(boolean isBankrupt) { this.isBankrupt = isBankrupt; }
@@ -129,12 +184,11 @@ public class Player {
     public int getOutOfJailTicket() { return outOfJailFreeTickets; }
     public void addOutOfJailTicket() { this.outOfJailFreeTickets++; }
     public boolean useOutOfJailTicket() {
-        if(this.outOfJailFreeTickets > 0) {
+        if (this.outOfJailFreeTickets > 0) {
             this.outOfJailFreeTickets--;
             return true;
         }
         return false;
     }
-
 
 }
