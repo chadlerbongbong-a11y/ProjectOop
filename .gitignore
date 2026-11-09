@@ -1,13 +1,7 @@
-# IntelliJ IDEA
-.idea/
-*.iml
-out/
-gen/
-
-# Compiled Java files
+# ==========================================
+# Java / Compiled & Packaging
+# ==========================================
 *.class
-
-# Package files
 *.jar
 *.war
 *.nar
@@ -19,7 +13,61 @@ gen/
 # Virtual machine crash logs
 hs_err_pid*
 replay_pid*
+*.log
 
-# OS generated files
+# ==========================================
+# Build & Output Directories
+# ==========================================
+out/
+target/
+bin/
+build/
+.gradle/
+
+# ==========================================
+# IntelliJ IDEA
+# ==========================================
+.idea/
+*.iml
+*.iws
+*.ipr
+gen/
+
+# ==========================================
+# Visual Studio Code (VS Code)
+# ==========================================
+.vscode/
+*.code-workspace
+.history/
+
+# ==========================================
+# Eclipse
+# ==========================================
+.classpath
+.project
+.settings/
+.factorypath
+
+# ==========================================
+# NetBeans
+# ==========================================
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbproject/Makefile-*.mk
+/nbproject/Package-*.bash
+
+# ==========================================
+# Operating System Files
+# ==========================================
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
 Thumbs.db
+desktop.ini
+*.swp
+*~
+*.bak
