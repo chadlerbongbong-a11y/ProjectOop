@@ -8,7 +8,7 @@ Package `ProjectOop.square` quản lý toàn bộ 40 ô trên bàn cờ Monopoly
 
 * **Phân định rõ hiệu ứng bắt buộc và hành động tự chọn:**
 * `applyEffect(Player p)`: Chỉ thực hiện những tác động bắt buộc xảy ra ngay khi chân vừa chạm ô (bị trừ thuế, trả tiền thuê, bị bắt vào tù, rút thẻ bài).
-* **Hành động chủ động:** Các tương tác như mua đất, nâng cấp nhà, nộp tiền bảo lãnh... phải tách thành các hàm nghiệp vụ riêng như `buyProperty`, `upgrade`, `payBail`. `GameController` hoặc giao diện người dùng sẽ hỏi người chơi trước rồi mới gọi các hàm này.
+* **Hành động chủ động:** Các tương tác như mua đất, nâng cấp nhà, nộp tiền bảo lãnh... phải tách thành các hàm nghiệp vụ riêng như `buyAsset`, `upgrade`, `payBail`. `GameController` hoặc giao diện người dùng sẽ hỏi người chơi trước rồi mới gọi các hàm này.
 
 
 * **Không đưa I/O vào class:** Tuyệt đối không dùng `Scanner`, không gắn giao diện đồ họa hoặc nhập xuất bàn phím trực tiếp bên trong các ô. Package này chỉ chứa dữ liệu và logic thuần túy.
@@ -18,7 +18,9 @@ Package `ProjectOop.square` quản lý toàn bộ 40 ô trên bàn cờ Monopoly
 ## 2. Trạng Thái Hiện Tại Của Package
 
 * `Square`: Lớp cha trừu tượng lưu vị trí (`position`), tên (`name`) và phương thức trừu tượng `applyEffect(Player p)`.
-* `PropertySquare`: Quản lý đất màu, cấp nhà (0 đến 5), hệ số tiền thuê và các hàm mua đất, nâng cấp nhà.
+* `AssetSquare`: Lớp cha của các ô có thể sở hữu, quản lý giá mua, chủ sở hữu và thao tác mua chung.
+* `PropertySquare`: Quản lý đất màu, cấp nhà (0 đến 5), hệ số tiền thuê và nâng cấp nhà.
+* `UtilitySquare`: Một loại `AssetSquare` độc lập với `PropertySquare`, tính tiền thuê theo xúc xắc và số tiện ích đã sở hữu.
 * `JailSquare`: Phân biệt ô Vào tù và ô Thăm tù, các hàm nộp tiền bảo lãnh và dùng thẻ ra tù.
 
 ---

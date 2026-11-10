@@ -2,68 +2,47 @@ package ProjectOop.square;
 
 import ProjectOop.player.*;
 
-public class UtilitySquare extends PropertySquare {
+public class UtilitySquare extends AssetSquare {
     public static final int UTILITY_PRICE = 150; // Giá mua của công ty tiện ích
-    private static final int ONE_UTILITY_MULTIPLIER = 4; // Hệ số nhân tiền thuê khi chủ sở hữu có 1 công ty tiện ích
-    private static final int BOTH_UTILITIES_MULTIPLIER = 10; // Hệ số nhân tiền thuê khi chủ sở hữu có cả 2 công ty tiện ích
+    private static final int[] RENT_MULTIPLIERS_BY_COUNT = {0, 4, 10}; // Bảng giá thuê nhân theo số tiện ích sở hữu
 
     public UtilitySquare(int position, String name, int price) {
-        super(position, name, price, 0, 0);
+        super(position, name, price);
     }
 
     public UtilitySquare(int position, String name) {
         this(position, name, UTILITY_PRICE);
     }
-// 1. Hàm tính tiền thuê dựa trên số lượng công ty tiện ích mà chủ sở hữu sở hữu
+
+    // 1. Hàm tính tiền thuê dựa trên số lượng công ty tiện ích mà chủ sở hữu sở hữu
     @Override
-    public int getRent(int diceRoll) {
-        int utilityCount = 0;
-        Player owner = getOwner();
-        if (owner != null) {
-            for (PropertySquare square : owner.getOwnedProperties()) {
-                // Duyệt các ô Property đã sở hữu xem có phải là UtilitySquare không 
-                if (square instanceof UtilitySquare) {
-                    utilityCount++;
-                }
-            }
+    public int calculateRent(Player visitor) {
+        // Đang thế chấp thì không thu tiền thuê
+        if (isMortgaged()) {
+            return 0;
         }
-        // Phép toán 3 ngôi xác định xem hệ số cần dùng
-        int multiplier = utilityCount == 2
-                ? BOTH_UTILITIES_MULTIPLIER
-                : ONE_UTILITY_MULTIPLIER;
+
+        int utilityCount = countOwnedUtilities();
+        int diceRoll = visitor.getLastDiceRoll();
+
+        // Dùng bảng tra cứu để tính tiền thuê nhà
+        int index = Math.min(utilityCount, RENT_MULTIPLIERS_BY_COUNT.length - 1); // Chặn chỉ số an toàn, tối đa lấy phần tử cuối cùng của mảng
+        int multiplier = RENT_MULTIPLIERS_BY_COUNT[index];
         return diceRoll * multiplier;
     }
-// 2. Hiệu ứng xử lý khi có ngươi chơi đặt chân vào ô  tiện ích
-    @Override
-    public void applyEffect(Player p) {
+
+    // 2. Hàm phụ trợ nội bộ để đếm số tiện ích chủ sở hữu đang có
+    private int countOwnedUtilities() {
         Player owner = getOwner();
-        if (owner != null && p != owner) {
-            int diceRoll = p.getLastDiceRoll();
-            if (diceRoll < 2 || diceRoll > 12) {
-                return;
-            }
-            int rent = getRent(diceRoll);
-            if (p.deductMoney(rent)) {
-                owner.addMoney(rent);
-            } else {
-                owner.addMoney(p.getBalance());
-                p.deductMoney(p.getBalance());
-                p.setBankrupt(true);
+        if (owner == null) return 0;
+
+        int count = 0;
+        for (AssetSquare asset : owner.getOwnedAssets()) {
+            if (asset instanceof UtilitySquare) {
+                count++;
             }
         }
+        return count;
     }
 
-    public boolean buyUtility(Player p) {
-        return buyProperty(p);
-    }
-// 3. UtilitySquare không có nâng cấp
-    @Override
-    public boolean canUpgrade(Player p) {
-        return false;
-    }
-
-    @Override
-    public boolean upgrade(Player p) {
-        return false;
-    }
 }
