@@ -59,11 +59,14 @@ Package `ProjectOop.square` quản lý toàn bộ 40 ô trên bàn cờ Monopoly
 
 
 
-### ChanceSquare & CommunityChestSquare (Cơ Hội & Khí Vận)
-* Hoặc 1 ChanceSquare dùng 1 biến boolean cho cả hai ô.
-* **Vị trí:** Rải rác trên bàn cờ (các ô 2, 7, 17, 22, 33, 36).
-* **Thuộc tính:** Giữ một tham chiếu tới bộ bài rút chung (`CardDeck`).
-* **Cơ chế:** Trong `applyEffect`, gọi lệnh rút 1 lá bài ngẫu nhiên từ bộ bài và kích hoạt hiệu ứng của lá bài đó lên người chơi (thưởng/phạt tiền, dịch chuyển vị trí, nhận thẻ ra tù).
+### CardSquare (Ô Rút Bài: Cơ Hội & Khí Vận)
+* Sử dụng một lớp chung `CardSquare` cho cả ô Cơ Hội (Chance) và ô Khí Vận (Community Chest).
+* **Vị trí chuẩn Monopoly:**
+  * **Ô Khí Vận (Community Chest):** 2, 17, 33.
+  * **Ô Cơ Hội (Chance):** 7, 22, 36.
+* **Thuộc tính:** Giữ một tham chiếu tới bộ bài tương ứng (`CardDeck`), loại thẻ (`CardType`), và lá bài vừa rút (`lastDrawnCard`).
+* **Cơ chế:** Trong `applyEffect`, rút 1 lá bài ở đỉnh bộ bài và kích hoạt hiệu ứng của lá bài đó (`card.applyEffect(...)`). Thẻ dùng xong sẽ trả về đáy xấp bài (trừ thẻ Ra tù miễn phí do người chơi giữ lại).
+* **Tính tương thích ngược:** Lớp `ChanceSquare` kế thừa từ `CardSquare`.
 
 ### SpecialSquare (Khởi Hành, Đỗ Xe)
 
