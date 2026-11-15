@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class Board {
-    // Tao mang square
+    // Tạo mảng square
     private Square[] squares;
     private CardDeck chanceDeck;
     private CardDeck communityChestDeck;
@@ -18,7 +18,7 @@ public class Board {
         initializeBoard();
     }
 
-    // Ham khoi tao cac o
+    // Hàm khởi tạo các ô
     private void initializeBoard() {
         // Khoi tao bo bai Co hoi va Khi van
         chanceDeck = CardDeck.createChanceDeck();

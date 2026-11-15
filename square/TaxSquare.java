@@ -11,7 +11,7 @@ public class TaxSquare extends Square {
     }
     @Override 
     // Hàm trừ tiền
-     public void applyEffect(Player p) {
+    public void applyEffect(Player p) {
         // Để tạm bankrupt như này
         if (p.deductMoney(taxAmount)) {}
         else {
