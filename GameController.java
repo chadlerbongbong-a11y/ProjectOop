@@ -226,6 +226,12 @@ public class GameController {
             handleNormalTurn(player);
         }
 
+        // --- BƯỚC 5: MENU HÀNH ĐỘNG CHỦ ĐỘNG CUỐI LƯỢT ---
+        // Cho phép nâng cấp nhà, thế chấp/chuộc đất trước khi kết thúc lượt
+        if (!player.isBankrupt() && !player.isInJail()) {
+            handleActiveActionsMenu(player);
+        }
+
         // Tổng kết trạng thái sau lượt
         if (!player.isBankrupt()) {
             printTurnSummary(player);
@@ -574,6 +580,176 @@ public class GameController {
             System.out.println("⭐ " + player.getName() + " dừng chân tại ô GO!");
         } else if (sq instanceof FreeParkingSquare) {
             System.out.println("🅿️ " + player.getName() + " đỗ xe miễn phí — nghỉ ngơi thoải mái!");
+        }
+    }
+
+    // =========================================================================
+    // §5.6  MENU HÀNH ĐỘNG CHỦ ĐỘNG GIỮA LƯỢT / CUỐI LƯỢT
+    // =========================================================================
+
+    /**
+     * Menu hành động chủ động cuối lượt:
+     * [1] Kết thúc lượt.
+     * [2] Nâng cấp nhà (chọn ô đất đủ điều kiện).
+     * [3] Thế chấp / Chuộc lại đất chủ động.
+     */
+    private void handleActiveActionsMenu(Player player) {
+        boolean endingTurn = false;
+        while (!endingTurn && !player.isBankrupt() && !gameOver) {
+            System.out.println("\n🛠️  --- MENU HÀNH ĐỘNG (" + player.getName() + " | 💰 $" + player.getBalance() + ") ---");
+            System.out.println("  [1] Kết thúc lượt");
+            System.out.println("  [2] Nâng cấp nhà (Xây nhà / Khách sạn)");
+            System.out.println("  [3] Quản lý Thế chấp / Chuộc lại đất");
+
+            int choice = readIntChoice(1, 3);
+            switch (choice) {
+                case 2 -> handleActiveUpgrade(player);
+                case 3 -> handleActiveMortgageMenu(player);
+                default -> {
+                    System.out.println("👋 " + player.getName() + " đã hoàn tất hành động và kết thúc lượt đi.");
+                    endingTurn = true;
+                }
+            }
+        }
+    }
+
+    /**
+     * Nâng cấp nhà chủ động: Lọc tất cả PropertySquare mà người chơi sở hữu và đủ điều kiện nâng cấp.
+     */
+    private void handleActiveUpgrade(Player player) {
+        List<PropertySquare> upgradableProps = new ArrayList<>();
+        for (AssetSquare asset : player.getOwnedAssets()) {
+            if (asset instanceof PropertySquare prop && prop.canUpgrade(player)) {
+                upgradableProps.add(prop);
+            }
+        }
+
+        if (upgradableProps.isEmpty()) {
+            System.out.println("ℹ️ Không có ô đất nào đủ điều kiện nâng cấp!");
+            System.out.println("   (Điều kiện: Sở hữu trọn bộ màu, các ô cùng màu không bị thế chấp, xây đều tay, chưa đạt cấp 5 và đủ tiền xây).");
+            return;
+        }
+
+        System.out.println("\n🏗️  DANH SÁCH Ô ĐẤT CÓ THỂ NÂNG CẤP:");
+        for (int i = 0; i < upgradableProps.size(); i++) {
+            PropertySquare prop = upgradableProps.get(i);
+            String nextLevelStr = prop.getHouseLevel() == 4 ? "Khách sạn (Cấp 5)" : "Nhà cấp " + (prop.getHouseLevel() + 1);
+            System.out.println("  [" + (i + 1) + "] " + prop.getName()
+                    + " (" + prop.getColorGroup().getDisplayName() + ")"
+                    + " — Hiện tại: Cấp " + prop.getHouseLevel()
+                    + " ➔ Lên: " + nextLevelStr
+                    + " | Chi phí: $" + prop.getHouseCost());
+        }
+        System.out.println("  [0] Quay lại menu trước");
+
+        int selection = readIntChoice(0, upgradableProps.size());
+        if (selection > 0) {
+            PropertySquare chosen = upgradableProps.get(selection - 1);
+            if (chosen.upgrade(player)) {
+                System.out.println("✅ Nâng cấp thành công! \"" + chosen.getName()
+                        + "\" đã đạt Cấp " + chosen.getHouseLevel()
+                        + " | 💰 Số dư còn lại: $" + player.getBalance());
+            } else {
+                System.out.println("❌ Nâng cấp thất bại!");
+            }
+        }
+    }
+
+    /**
+     * Menu con quản lý Thế chấp / Chuộc lại đất.
+     */
+    private void handleActiveMortgageMenu(Player player) {
+        System.out.println("\n🏦  --- QUẢN LÝ THẾ CHẤP & CHUỘC LẠI ĐẤT ---");
+        System.out.println("  [1] Thế chấp tài sản (Vay 50% giá mua từ Ngân hàng)");
+        System.out.println("  [2] Chuộc lại tài sản (Trả tiền thế chấp + 10% phí chuộc)");
+        System.out.println("  [0] Quay lại menu chính");
+
+        int choice = readIntChoice(0, 2);
+        switch (choice) {
+            case 1 -> handleMortgageAsset(player);
+            case 2 -> handleUnmortgageAsset(player);
+            default -> {}
+        }
+    }
+
+    /**
+     * Thế chấp tài sản chủ động để lấy tiền mặt.
+     */
+    private void handleMortgageAsset(Player player) {
+        List<AssetSquare> mortgageable = new ArrayList<>();
+        for (AssetSquare asset : player.getOwnedAssets()) {
+            if (asset.canMortgage(player)) {
+                mortgageable.add(asset);
+            }
+        }
+
+        if (mortgageable.isEmpty()) {
+            System.out.println("ℹ️ Bạn không có tài sản nào có thể thế chấp!");
+            System.out.println("   (Lưu ý: Ô đất có nhà hoặc nhóm màu đang có nhà thì không thể thế chấp).");
+            return;
+        }
+
+        System.out.println("\n📄 DANH SÁCH TÀI SẢN CÓ THỂ THẾ CHẤP:");
+        for (int i = 0; i < mortgageable.size(); i++) {
+            AssetSquare asset = mortgageable.get(i);
+            System.out.println("  [" + (i + 1) + "] " + asset.getName()
+                    + " — Giá mua: $" + asset.getPrice()
+                    + " ➔ Nhận về: $" + asset.getMortgageValue());
+        }
+        System.out.println("  [0] Quay lại");
+
+        int selection = readIntChoice(0, mortgageable.size());
+        if (selection > 0) {
+            AssetSquare chosen = mortgageable.get(selection - 1);
+            if (chosen.mortgage(player)) {
+                System.out.println("✅ Thế chấp thành công \"" + chosen.getName()
+                        + "\"! Nhận được $" + chosen.getMortgageValue()
+                        + " từ Ngân hàng. (💰 Số dư hiện tại: $" + player.getBalance() + ")");
+            } else {
+                System.out.println("❌ Thế chấp thất bại!");
+            }
+        }
+    }
+
+    /**
+     * Chuộc lại tài sản đang thế chấp để tiếp tục thu tiền thuê.
+     */
+    private void handleUnmortgageAsset(Player player) {
+        List<AssetSquare> unmortgageable = new ArrayList<>();
+        for (AssetSquare asset : player.getOwnedAssets()) {
+            if (asset.isMortgaged()) {
+                unmortgageable.add(asset);
+            }
+        }
+
+        if (unmortgageable.isEmpty()) {
+            System.out.println("ℹ️ Bạn không có tài sản nào đang bị thế chấp!");
+            return;
+        }
+
+        System.out.println("\n🏚️ DANH SÁCH TÀI SẢN ĐANG THẾ CHẤP:");
+        for (int i = 0; i < unmortgageable.size(); i++) {
+            AssetSquare asset = unmortgageable.get(i);
+            int cost = asset.getUnmortgageCost();
+            boolean canAfford = player.getBalance() >= cost;
+            System.out.println("  [" + (i + 1) + "] " + asset.getName()
+                    + " — Phí chuộc: $" + cost
+                    + (canAfford ? " (Đủ tiền)" : " ❌ (Thiếu tiền, số dư: $" + player.getBalance() + ")"));
+        }
+        System.out.println("  [0] Quay lại");
+
+        int selection = readIntChoice(0, unmortgageable.size());
+        if (selection > 0) {
+            AssetSquare chosen = unmortgageable.get(selection - 1);
+            if (!chosen.canUnmortgage(player)) {
+                System.out.println("❌ Không đủ $" + chosen.getUnmortgageCost() + " để chuộc lại tài sản này!");
+            } else if (chosen.unmortgage(player)) {
+                System.out.println("✅ Chuộc lại thành công \"" + chosen.getName()
+                        + "\"! Ô đất đã gỡ thế chấp và có thể thu tiền thuê lại bình thường."
+                        + " | 💰 Số dư còn lại: $" + player.getBalance());
+            } else {
+                System.out.println("❌ Chuộc tài sản thất bại!");
+            }
         }
     }
 

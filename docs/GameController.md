@@ -414,19 +414,22 @@ sequenceDiagram
 | `checkWinCondition()` | Kiểm tra còn 1 người → kết thúc | ✅ Làm ngay |
 | `announceWinner()` | In thông báo thắng | ✅ Làm ngay |
 | `nextPlayer()` | Tăng currentPlayerIndex theo vòng tròn | ✅ Làm ngay |
-| `handleUpgrade(Player)` | Cho phép nâng cấp nhà đầu/cuối lượt | 🔲 Phase sau |
-| `handleMortgage(Player)` | Cho phép thế chấp / chuộc đất chủ động | 🔲 Phase sau |
-| `handleAuction(AssetSquare)` | Đấu giá khi người chơi từ chối mua | 🔲 Phase sau |
+| `handleActiveActionsMenu(Player)` | Menu hành động chủ động cuối lượt | ✅ Đã hoàn thành |
+| `handleActiveUpgrade(Player)` | Liệt kê & nâng cấp nhà trên bất kỳ ô đất hợp lệ | ✅ Đã hoàn thành |
+| `handleActiveMortgageMenu(Player)` | Menu chủ động thế chấp / chuộc lại đất | ✅ Đã hoàn thành |
+| `handleMortgageAsset(Player)` | Chọn ô đất thế chấp vay tiền Ngân hàng | ✅ Đã hoàn thành |
+| `handleUnmortgageAsset(Player)` | Chuộc lại ô đất (trả tiền thế chấp + 10% lãi) | ✅ Đã hoàn thành |
+| `handleAuction(AssetSquare)` | Đấu giá khi người chơi từ chối mua | 🔲 Giai đoạn 3 |
 
 ---
 
 ## 10. Mapping Với Bảng Tiến Độ
 
-| Bước | Nội dung | Hàm chính trong GameController |
-|:-----|:---------|:-------------------------------|
-| **Bước 2.1** | Thiết kế Game Loop | `startGame()`, `playTurn()`, `handleNormalTurn()`, `handleJailTurn()`, `nextPlayer()` |
-| **Bước 2.2** | Tương tác người chơi (Mua ô, Xây nhà, Nộp bảo lãnh) | `applySquareEffect()`, `handleUnownedAsset()`, `handleUpgrade()`, `handleJailTurn()` |
-| **Bước 2.3** | Cơ chế giải quyết Phá sản (`Bankruptcy`) | `checkBankruptcy()`, `declareBankruptcy()`, `forceMortgageToPayDebt()`, `returnAssetsToBank()`, `transferAssets()` |
+| Bước | Nội dung | Hàm chính trong GameController | Trạng thái |
+|:-----|:---------|:-------------------------------|:----------:|
+| **Bước 2.1** | Thiết kế Game Loop | `startGame()`, `playTurn()`, `handleNormalTurn()`, `handleJailTurn()`, `nextPlayer()` | ✅ 100% |
+| **Bước 2.2** | Tương tác người chơi (Mua ô, Xây nhà, Nộp bảo lãnh, Menu chủ động) | `applySquareEffect()`, `handleUnownedAsset()`, `handleActiveActionsMenu()`, `handleActiveUpgrade()`, `handleActiveMortgageMenu()` | ✅ 100% |
+| **Bước 2.3** | Cơ chế giải quyết Phá sản (`Bankruptcy`) | `resolveDebtShortage()`, `forceMortgageToPayDebt()`, `declareBankruptcy()`, `returnAssetsToBank()`, `transferAssets()` | ✅ 100% |
 
 ---
 
