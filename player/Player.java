@@ -174,6 +174,20 @@ public class Player {
         return getOwnedPropertiesByColorGroup(colorGroup).size() == colorGroup.getTotalProperties();
     }
 
+    /**
+     * Kiểm tra xem trong nhóm màu chỉ định có ô nào đang có nhà/khách sạn hay không.
+     * Theo luật Monopoly, nếu có nhà thì không được thế chấp hay giao dịch bất kỳ ô nào trong nhóm màu.
+     */
+    public boolean hasHousesInColorGroup(ColorGroup colorGroup) {
+        if (colorGroup == null) return false;
+        for (PropertySquare prop : getOwnedPropertiesByColorGroup(colorGroup)) {
+            if (prop.getHouseLevel() > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Quản lý tài sản thế chấp
     public List<AssetSquare> getMortgagedAssets() {
         List<AssetSquare> result = new ArrayList<>();

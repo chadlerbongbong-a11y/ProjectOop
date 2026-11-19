@@ -5,6 +5,7 @@ import ProjectOop.card.Card;
 import ProjectOop.dice.Dice;
 import ProjectOop.player.Player;
 import ProjectOop.square.*;
+import ProjectOop.trade.*;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -592,6 +593,7 @@ public class GameController {
      * [1] Kết thúc lượt.
      * [2] Nâng cấp nhà (chọn ô đất đủ điều kiện).
      * [3] Thế chấp / Chuộc lại đất chủ động.
+     * [4] Thương lượng & Giao dịch (Trade).
      */
     private void handleActiveActionsMenu(Player player) {
         boolean endingTurn = false;
@@ -600,11 +602,13 @@ public class GameController {
             System.out.println("  [1] Kết thúc lượt");
             System.out.println("  [2] Nâng cấp nhà (Xây nhà / Khách sạn)");
             System.out.println("  [3] Quản lý Thế chấp / Chuộc lại đất");
+            System.out.println("  [4] Thương lượng & Giao dịch (Trade)");
 
-            int choice = readIntChoice(1, 3);
+            int choice = readIntChoice(1, 4);
             switch (choice) {
                 case 2 -> handleActiveUpgrade(player);
                 case 3 -> handleActiveMortgageMenu(player);
+                case 4 -> handleTradeMenu(player);
                 default -> {
                     System.out.println("👋 " + player.getName() + " đã hoàn tất hành động và kết thúc lượt đi.");
                     endingTurn = true;
@@ -751,6 +755,226 @@ public class GameController {
                 System.out.println("❌ Chuộc tài sản thất bại!");
             }
         }
+    }
+
+    // =========================================================================
+    // §5.5  TƯƠNG TÁC THƯƠNG LƯỢNG & GIAO DỊCH (TRADE)
+    // =========================================================================
+
+    /**
+     * Menu điều phối tính năng Giao dịch / Thương lượng (Trade) giữa 2 người chơi.
+     */
+    public void handleTradeMenu(Player player) {
+        List<Player> eligiblePartners = new ArrayList<>();
+        for (Player p : activePlayers) {
+            if (p != player && !p.isBankrupt()) {
+                eligiblePartners.add(p);
+            }
+        }
+
+        if (eligiblePartners.isEmpty()) {
+            System.out.println("ℹ️ Không có người chơi nào khác trên bàn cờ để giao dịch!");
+            return;
+        }
+
+        System.out.println("\n🤝 --- THƯƠNG LƯỢNG & GIAO DỊCH (TRADE) ---");
+        System.out.println("Chọn đối tác bạn muốn giao dịch:");
+        for (int i = 0; i < eligiblePartners.size(); i++) {
+            Player p = eligiblePartners.get(i);
+            System.out.println("  [" + (i + 1) + "] " + p.getName()
+                    + " (💰 $" + p.getBalance()
+                    + " | 🏠 " + p.getOwnedAssets().size() + " tài sản"
+                    + " | 🎫 " + p.getOutOfJailTicket() + " thẻ tù)");
+        }
+        System.out.println("  [0] Quay lại menu trước");
+
+        int partnerChoice = readIntChoice(0, eligiblePartners.size());
+        if (partnerChoice == 0) {
+            return;
+        }
+
+        Player partner = eligiblePartners.get(partnerChoice - 1);
+
+        // --- BƯỚC 1: TÀI SẢN SENDER ĐƯA RA ---
+        System.out.println("\n--- [BƯỚC 1: TÀI SẢN BẠN ĐƯA RA (" + player.getName().toUpperCase() + ")] ---");
+        int offeredCash = 0;
+        if (player.getBalance() > 0) {
+            offeredCash = readIntAmount("Nhập số tiền mặt muốn đưa ra (Tối đa $" + player.getBalance() + ", 0 nếu không đưa): ", player.getBalance());
+        } else {
+            System.out.println("  (Bạn không có tiền mặt)");
+        }
+
+        List<AssetSquare> offeredProperties = selectPropertiesForTrade(player, "chọn ô đất của bạn muốn đem trao đổi");
+
+        int offeredJailCards = 0;
+        if (player.getOutOfJailTicket() > 0) {
+            offeredJailCards = readIntAmount("Nhập số thẻ ra tù muốn đưa kèm (Tối đa " + player.getOutOfJailTicket() + ", 0 nếu không kèm): ", player.getOutOfJailTicket());
+        }
+
+        // --- BƯỚC 2: TÀI SẢN YÊU CẦU TỪ PARTNER ---
+        System.out.println("\n--- [BƯỚC 2: TÀI SẢN BẠN YÊU CẦU TỪ " + partner.getName().toUpperCase() + "] ---");
+        int requestedCash = 0;
+        if (partner.getBalance() > 0) {
+            requestedCash = readIntAmount("Nhập số tiền mặt yêu cầu " + partner.getName() + " trả (Tối đa $" + partner.getBalance() + ", 0 nếu không yêu cầu): ", partner.getBalance());
+        } else {
+            System.out.println("  (" + partner.getName() + " không có tiền mặt)");
+        }
+
+        List<AssetSquare> requestedProperties = selectPropertiesForTrade(partner, "chọn ô đất bạn muốn nhận từ " + partner.getName());
+
+        int requestedJailCards = 0;
+        if (partner.getOutOfJailTicket() > 0) {
+            requestedJailCards = readIntAmount("Nhập số thẻ ra tù yêu cầu " + partner.getName() + " đưa (Tối đa " + partner.getOutOfJailTicket() + ", 0 nếu không yêu cầu): ", partner.getOutOfJailTicket());
+        }
+
+        TradeOffer offer = new TradeOffer(player, partner,
+                offeredCash, offeredProperties, offeredJailCards,
+                requestedCash, requestedProperties, requestedJailCards);
+
+        // Kiểm tra tính hợp lệ sơ bộ
+        TradeValidationResult validation = TradeValidator.validate(offer);
+        if (!validation.isValid()) {
+            System.out.println("\n❌ ĐỀ NGHỊ GIAO DỊCH KHÔNG HỢP LỆ:");
+            System.out.println("   👉 " + validation.getErrorMessage());
+            return;
+        }
+
+        // Hiển thị tóm tắt đề nghị
+        printTradeOfferSummary(offer);
+
+        // Hỏi đối tác (Receiver)
+        System.out.println("\n--------------------------------------------------");
+        System.out.println("🔔 [LƯỢT PHẢN HỒI CỦA " + partner.getName().toUpperCase() + "]");
+        System.out.println(player.getName() + " gửi cho bạn lời đề nghị giao dịch trên!");
+        System.out.println("Bạn có chấp thuận lời đề nghị này không?");
+        System.out.println("  [1] Đồng ý (Accept)");
+        System.out.println("  [2] Từ chối (Decline)");
+
+        int response = readIntChoice(1, 2);
+        if (response == 1) {
+            boolean success = TradeExecutor.executeTrade(offer);
+            if (success) {
+                System.out.println("\n🎉 GIAO DỊCH THÀNH CÔNG RỰC RỠ!");
+                System.out.println("  • " + player.getName() + " số dư mới: $" + player.getBalance()
+                        + " | Tổng tài sản: " + player.getOwnedAssets().size());
+                System.out.println("  • " + partner.getName() + " số dư mới: $" + partner.getBalance()
+                        + " | Tổng tài sản: " + partner.getOwnedAssets().size());
+            } else {
+                System.out.println("\n❌ Giao dịch thất bại trong quá trình thực thi!");
+            }
+        } else {
+            System.out.println("\n👋 " + partner.getName() + " đã từ chối lời đề nghị giao dịch của " + player.getName() + ".");
+        }
+    }
+
+    /**
+     * Cho phép người chơi chọn danh sách bất động sản để đưa vào gói giao dịch.
+     */
+    private List<AssetSquare> selectPropertiesForTrade(Player owner, String contextMsg) {
+        List<AssetSquare> selected = new ArrayList<>();
+        List<AssetSquare> tradableAssets = new ArrayList<>();
+
+        for (AssetSquare asset : owner.getOwnedAssets()) {
+            if (TradeValidator.isAssetTradable(owner, asset)) {
+                tradableAssets.add(asset);
+            }
+        }
+
+        if (tradableAssets.isEmpty()) {
+            System.out.println("  (Không có tài sản nào khả dụng để " + contextMsg + ")");
+            return selected;
+        }
+
+        System.out.println("Danh sách tài sản khả dụng (" + contextMsg + "):");
+        for (int i = 0; i < tradableAssets.size(); i++) {
+            AssetSquare a = tradableAssets.get(i);
+            String extra = a.isMortgaged() ? " [ĐANG THẾ CHẤP]" : "";
+            if (a instanceof PropertySquare p && p.getColorGroup() != null) {
+                extra += " (" + p.getColorGroup().getDisplayName() + ")";
+            }
+            System.out.println("  [" + (i + 1) + "] " + a.getName() + extra);
+        }
+        System.out.println("  [0] Không chọn tài sản nào");
+        System.out.print("Nhập các số thứ tự cách nhau bởi dấu phẩy (vd: 1,3 hoặc 0 để bỏ qua): ");
+        String line = readLine().trim();
+        if (line.isEmpty() || line.equals("0")) {
+            return selected;
+        }
+
+        String[] parts = line.split("[,\\s]+");
+        for (String part : parts) {
+            try {
+                int idx = Integer.parseInt(part.trim());
+                if (idx >= 1 && idx <= tradableAssets.size()) {
+                    AssetSquare chosen = tradableAssets.get(idx - 1);
+                    if (!selected.contains(chosen)) {
+                        selected.add(chosen);
+                    }
+                }
+            } catch (NumberFormatException ignored) {
+                // bỏ qua chuỗi không phải số
+            }
+        }
+        return selected;
+    }
+
+    /**
+     * Hiển thị bảng tóm tắt chi tiết gói đề nghị giao dịch.
+     */
+    private void printTradeOfferSummary(TradeOffer offer) {
+        System.out.println("\n📋 --- TÓM TẮT ĐỀ NGHỊ GIAO DỊCH ---");
+        System.out.println("👉 " + offer.getSender().getName() + " ĐƯA RA:");
+        if (offer.getOfferedCash() > 0) {
+            System.out.println("   • Tiền mặt: $" + offer.getOfferedCash());
+        }
+        if (offer.getOfferedJailCards() > 0) {
+            System.out.println("   • Thẻ ra tù miễn phí: " + offer.getOfferedJailCards() + " vé");
+        }
+        if (!offer.getOfferedProperties().isEmpty()) {
+            System.out.print("   • Bất động sản (" + offer.getOfferedProperties().size() + " ô): ");
+            List<String> names = new ArrayList<>();
+            for (AssetSquare a : offer.getOfferedProperties()) {
+                names.add(a.getName() + (a.isMortgaged() ? " [Thế chấp]" : ""));
+            }
+            System.out.println(String.join(", ", names));
+        }
+        if (offer.getOfferedCash() == 0 && offer.getOfferedJailCards() == 0 && offer.getOfferedProperties().isEmpty()) {
+            System.out.println("   • Không đưa ra gì (Yêu cầu tài sản một chiều)");
+        }
+
+        System.out.println("👈 " + offer.getReceiver().getName() + " CẦN ĐÁP ỨNG:");
+        if (offer.getRequestedCash() > 0) {
+            System.out.println("   • Tiền mặt: $" + offer.getRequestedCash());
+        }
+        if (offer.getRequestedJailCards() > 0) {
+            System.out.println("   • Thẻ ra tù miễn phí: " + offer.getRequestedJailCards() + " vé");
+        }
+        if (!offer.getRequestedProperties().isEmpty()) {
+            System.out.print("   • Bất động sản (" + offer.getRequestedProperties().size() + " ô): ");
+            List<String> names = new ArrayList<>();
+            for (AssetSquare a : offer.getRequestedProperties()) {
+                names.add(a.getName() + (a.isMortgaged() ? " [Thế chấp]" : ""));
+            }
+            System.out.println(String.join(", ", names));
+        }
+        if (offer.getRequestedCash() == 0 && offer.getRequestedJailCards() == 0 && offer.getRequestedProperties().isEmpty()) {
+            System.out.println("   • Không cần trả gì (Tặng quà một chiều)");
+        }
+        System.out.println("--------------------------------------------------");
+    }
+
+    private int readIntAmount(String prompt, int max) {
+        System.out.print(prompt);
+        String line = readLine().trim();
+        if (line.isEmpty()) return 0;
+        try {
+            int val = Integer.parseInt(line);
+            if (val >= 0 && val <= max) {
+                return val;
+            }
+        } catch (NumberFormatException ignored) {}
+        System.out.println("⚠️ Giá trị không hợp lệ. Mặc định là 0.");
+        return 0;
     }
 
     // =========================================================================

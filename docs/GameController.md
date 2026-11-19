@@ -419,7 +419,7 @@ sequenceDiagram
 | `handleActiveMortgageMenu(Player)` | Menu chủ động thế chấp / chuộc lại đất | ✅ Đã hoàn thành |
 | `handleMortgageAsset(Player)` | Chọn ô đất thế chấp vay tiền Ngân hàng | ✅ Đã hoàn thành |
 | `handleUnmortgageAsset(Player)` | Chuộc lại ô đất (trả tiền thế chấp + 10% lãi) | ✅ Đã hoàn thành |
-| `handleAuction(AssetSquare)` | Đấu giá khi người chơi từ chối mua | 🔲 Giai đoạn 3 |
+| `handleTradeMenu(Player)` | Menu thương lượng & giao dịch giữa 2 người chơi | 🔲 Giai đoạn 3 (Xem [Quy ước giao dịch](Quy%20ước%20chung%20về%20giao%20dịch%20(trade).md)) |
 
 ---
 
