@@ -1,27 +1,37 @@
 package ProjectOop.board;
 
+import ProjectOop.card.CardDeck;
+import ProjectOop.card.CardType;
 import ProjectOop.player.Player;
 import ProjectOop.square.*;
 import java.util.ArrayList;
 import java.util.List;
 
 public class Board {
-    // Tao mang square
+    // Tạo mảng square
     private Square[] squares;
+    private CardDeck chanceDeck;
+    private CardDeck communityChestDeck;
 
     public Board() {
         squares = new Square[40];
         initializeBoard();
     }
 
-    // Ham khoi tao cac o
+    // Hàm khởi tạo các ô
     private void initializeBoard() {
+        // Khoi tao bo bai Co hoi va Khi van
+        chanceDeck = CardDeck.createChanceDeck();
+        chanceDeck.shuffle();
+        communityChestDeck = CardDeck.createCommunityChestDeck();
+        communityChestDeck.shuffle();
+
         // Ô GO
         squares[0] = new GoSquare(0, "GO");
         // Ô ĐẤT NÂU
         squares[1] = new PropertySquare(1, "Tuyên Quang", 60, 2, 50, ColorGroup.BROWN);
-        // Ô CHANCE
-        squares[2] = new ChanceSquare(2, "Cơ hội");
+        // Ô KHÍ VẬN
+        squares[2] = new CardSquare(2, "Khí vận", CardType.COMMUNITY_CHEST, communityChestDeck);
         // Ô ĐẤT NÂU
         squares[3] = new PropertySquare(3, "Lạng Sơn", 60, 4, 50, ColorGroup.BROWN);
         // Ô THUẾ
@@ -30,8 +40,8 @@ public class Board {
         squares[5] = new RailroadSquare(5, "Ga Lào Cai", 200);
         // Ô ĐẤT XANH DA TRỜI
         squares[6] = new PropertySquare(6, "Thái Nguyên", 100, 6, 50, ColorGroup.LIGHT_BLUE);
-        // Ô CHANCE
-        squares[7] = new ChanceSquare(7, "Cơ hội");
+        // Ô CƠ HỘI
+        squares[7] = new CardSquare(7, "Cơ hội", CardType.CHANCE, chanceDeck);
         // Ô ĐẤT XANH DA TRỜI
         squares[8] = new PropertySquare(8, "Bắc Ninh", 100, 6, 50, ColorGroup.LIGHT_BLUE);
         // Ô ĐẤT XANH DA TRỜI
@@ -50,8 +60,8 @@ public class Board {
         squares[15] = new RailroadSquare(15, "Ga Nam Định", 200);
         // Ô ĐẤT CAM
         squares[16] = new PropertySquare(16, "Thanh Hóa", 180, 14, 100, ColorGroup.ORANGE);
-        // Ô CHANCE
-        squares[17] = new ChanceSquare(17, "Cơ hội");
+        // Ô KHÍ VẬN
+        squares[17] = new CardSquare(17, "Khí vận", CardType.COMMUNITY_CHEST, communityChestDeck);
         // Ô ĐẤT CAM
         squares[18] = new PropertySquare(18, "Nghệ An", 180, 14, 100, ColorGroup.ORANGE);
         // Ô ĐẤT CAM
@@ -60,8 +70,8 @@ public class Board {
         squares[20] = new FreeParkingSquare(20, "Bãi đỗ xe");
         // Ô ĐẤT ĐỎ
         squares[21] = new PropertySquare(21, "Huế", 220, 18, 150, ColorGroup.RED);
-        // Ô CHANCE
-        squares[22] = new ChanceSquare(22, "Cơ hội");
+        // Ô CƠ HỘI
+        squares[22] = new CardSquare(22, "Cơ hội", CardType.CHANCE, chanceDeck);
         // Ô ĐẤT ĐỎ
         squares[23] = new PropertySquare(23, "Đà Nẵng", 220, 18, 150, ColorGroup.RED);
         // Ô ĐẤT ĐỎ
@@ -82,20 +92,28 @@ public class Board {
         squares[31] = new PropertySquare(31, "Bình Dương", 300, 26, 200, ColorGroup.GREEN);
         // Ô ĐẤT XANH LÁ
         squares[32] = new PropertySquare(32, "Cần Thơ", 300, 26, 200, ColorGroup.GREEN);
-        // Ô CHANCE
-        squares[33] = new ChanceSquare(33, "Cơ hội");
+        // Ô KHÍ VẬN
+        squares[33] = new CardSquare(33, "Khí vận", CardType.COMMUNITY_CHEST, communityChestDeck);
         // Ô ĐẤT XANH LÁ
         squares[34] = new PropertySquare(34, "Vũng Tàu", 320, 28, 200, ColorGroup.GREEN);
         // Ô TÀU HỎA
         squares[35] = new RailroadSquare(35, "Ga Sài Gòn", 200);
-        // Ô CHANCE
-        squares[36] = new ChanceSquare(36, "Cơ hội");
+        // Ô CƠ HỘI
+        squares[36] = new CardSquare(36, "Cơ hội", CardType.CHANCE, chanceDeck);
         // Ô ĐẤT XANH DƯƠNG
         squares[37] = new PropertySquare(37, "TP.Hồ Chí Minh", 350, 35, 200, ColorGroup.DARK_BLUE);
         // Ô THUẾ
         squares[38] = new TaxSquare(38, "Thuế cao cấp", 100);
         // Ô ĐẤT XANH DƯƠNG
         squares[39] = new PropertySquare(39, "Hà Nội", 400, 50, 200, ColorGroup.DARK_BLUE);
+    }
+
+    public CardDeck getChanceDeck() {
+        return chanceDeck;
+    }
+
+    public CardDeck getCommunityChestDeck() {
+        return communityChestDeck;
     }
 
     // Các hàm tìm kiếm và truy xuất thông tin ô

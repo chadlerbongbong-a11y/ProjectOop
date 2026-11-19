@@ -9,6 +9,7 @@ public class Player {
     public static final int PASS_GO_REWARD = 200; // Tiền thưởng khi qua hoặc dừng tại ô GO
     public static final int JAIL_POSITION = 10;   // Vị trí ô tù trên bàn cờ
     public static final int MAX_CONSECUTIVE_DOUBLES = 3; // Số lần đổ đôi tối đa trước khi bị phạt vào tù
+    public static final int DEFAULT_STARTING_BALANCE = 1500; // Tiền khởi điểm mặc định
 
     //1.Thông tin ban đầu
     private String name;
@@ -27,10 +28,10 @@ public class Player {
     private int consecutiveDoubles; // Số lần đổ đôi liên tiếp trong lượt đi
 
     //4.Constructor của 1 player (khởi tạo đầy đủ)
-    public Player(String name) {
+    public Player(String name, int startingBalance) {
         this.name = name;
         this.position = 0;
-        this.balance = 200; // Tiền bắt đầu sau này cân bằng lại
+        this.balance = startingBalance;
         this.isBankrupt = false;
         this.lastDiceRoll = 0;
 
@@ -40,6 +41,10 @@ public class Player {
 
         this.ownedAssets = new ArrayList<>();
         this.outOfJailFreeTickets = 0;
+    }
+
+    public Player(String name) {
+        this(name, DEFAULT_STARTING_BALANCE);
     }
 
     //5.Di chuyển
@@ -169,6 +174,20 @@ public class Player {
         return getOwnedPropertiesByColorGroup(colorGroup).size() == colorGroup.getTotalProperties();
     }
 
+    /**
+     * Kiểm tra xem trong nhóm màu chỉ định có ô nào đang có nhà/khách sạn hay không.
+     * Theo luật Monopoly, nếu có nhà thì không được thế chấp hay giao dịch bất kỳ ô nào trong nhóm màu.
+     */
+    public boolean hasHousesInColorGroup(ColorGroup colorGroup) {
+        if (colorGroup == null) return false;
+        for (PropertySquare prop : getOwnedPropertiesByColorGroup(colorGroup)) {
+            if (prop.getHouseLevel() > 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Quản lý tài sản thế chấp
     public List<AssetSquare> getMortgagedAssets() {
         List<AssetSquare> result = new ArrayList<>();
@@ -191,4 +210,17 @@ public class Player {
         return false;
     }
 
+    /**
+     * Tổng tài sản có thể huy động (tiền mặt + giá trị thế chấp tối đa các tài sản hợp lệ).
+     * Dùng để kiểm tra khả năng trả nợ trước khi tuyên bố phá sản.
+     */
+    public int getNetWorth() {
+        int total = this.balance;
+        for (AssetSquare asset : ownedAssets) {
+            if (asset.canMortgage(this)) {
+                total += asset.getMortgageValue();
+            }
+        }
+        return total;
+    }
 }

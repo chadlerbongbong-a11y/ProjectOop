@@ -122,6 +122,7 @@ public class PropertySquare extends AssetSquare {
     // 4. GETTER và SETTER
     public int getBaseRent() { return baseRent; }
     public int getHouseLevel() { return houseLevel; }
+    public void setHouseLevel(int houseLevel) { this.houseLevel = houseLevel; }
     public int getHouseCost() { return houseCost; }
     public ColorGroup getColorGroup() { return colorGroup; }
     public void setColorGroup(ColorGroup colorGroup) { this.colorGroup = colorGroup; }
