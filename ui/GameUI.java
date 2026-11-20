@@ -160,7 +160,7 @@ public class GameUI {
         // 4. MODAL_BUY_PROPERTY reading real PropertySquare #9 (Phú Thọ)
         state.subState = BoardSubState.MODAL_BUY_PROPERTY;
         state.slots.get(0).domainPlayer.setPosition(9);
-        state.selectedBuildLevel = 3;
+        state.selectedBuildLevel = 0;
         state.passedGoThisTurn = true;
         state.passGoRewardThisTurn = Player.PASS_GO_REWARD;
         state.passGoFlashTicks = 180;
@@ -416,6 +416,7 @@ public class GameUI {
         int lastDie1 = 4, lastDie2 = 3;
         boolean rolledDouble = false;
         boolean allowExtraTurnOnDouble = true;
+        boolean hasCompletedRollThisTurn = false;
 
         // Big score splash
         int splashTicks = 0;
@@ -439,6 +440,10 @@ public class GameUI {
         String eventImage = null;
         Color eventAccent = new Color(245, 185, 55);
         boolean pendingPostModalRedirect = false;
+        boolean autoEndTurnAfterModal = false;
+
+        // Track kept Get Out of Jail Free cards to return exact card to its deck when used
+        final List<Card> heldGetOutOfJailCards = new ArrayList<>();
 
         // Manage My Assets modal
         int manageSelectedIdx = 0;
@@ -459,6 +464,7 @@ public class GameUI {
         final Set<AssetSquare> tradeRequestedAssets = new HashSet<>();
         int tradePageLeft = 0;
         int tradePageRight = 0;
+        boolean tradeAwaitingConfirm = false;
         String tradeFeedback = "";
 
         String boardNotice = "";
@@ -515,8 +521,13 @@ public class GameUI {
             turnNumber = 1;
             subState = BoardSubState.WAIT_ROLL;
             returnSubState = BoardSubState.WAIT_ROLL;
+            rolledDouble = false;
             allowExtraTurnOnDouble = true;
+            hasCompletedRollThisTurn = false;
             pendingPostModalRedirect = false;
+            autoEndTurnAfterModal = false;
+            tradeAwaitingConfirm = false;
+            heldGetOutOfJailCards.clear();
             boardNotice = "";
             boardNoticeTicks = 0;
             passedGoThisTurn = false;
@@ -549,6 +560,7 @@ public class GameUI {
             tradeFeedback = "";
             tradePageLeft = 0;
             tradePageRight = 0;
+            tradeAwaitingConfirm = false;
             tradePartnerSlotIdx = -1;
             for (int i = 0; i < slots.size(); i++) {
                 Player p = slots.get(i).domainPlayer;
@@ -644,6 +656,65 @@ public class GameUI {
                 case 5 -> "Cấp 5: Khách sạn";
                 default -> "Cấp " + prop.getHouseLevel();
             };
+        }
+
+        /**
+         * Giải thích lý do nếu {@code prop} chưa thể nâng cấp theo đúng luật {@link PropertySquare#canUpgrade(Player)}.
+         * Trả về {@code null} nếu hợp lệ hoàn toàn.
+         */
+        static String getUpgradeBlockReason(Player p, PropertySquare prop) {
+            if (p == null || prop == null) return "Dữ liệu ô đất không hợp lệ.";
+            if (prop.getOwner() != p) {
+                return "Bạn chưa sở hữu ô đất này — phải mua Cấp 0 (Đất trống) trước.";
+            }
+            if (prop.getHouseLevel() >= 5) {
+                return "Ô đất đã đạt cấp tối đa (Cấp 5: Khách sạn).";
+            }
+            if (prop.isMortgaged()) {
+                return "Ô đất đang bị thế chấp — hãy chuộc lại trước!";
+            }
+            ColorGroup cg = prop.getColorGroup();
+            if (cg == null || !p.hasFullColorGroup(cg)) {
+                int ownedCount = (cg == null) ? 0 : p.getOwnedPropertiesByColorGroup(cg).size();
+                int totalInGroup = (cg == null) ? 0 : cg.getTotalProperties();
+                String cgName = (cg == null) ? "không xác định" : cg.getDisplayName();
+                return "Chưa đủ bộ màu " + cgName + " (" + ownedCount + "/" + totalInGroup + " ô) — phải sở hữu trọn bộ màu mới được xây nhà!";
+            }
+            for (PropertySquare other : p.getOwnedPropertiesByColorGroup(cg)) {
+                if (other.isMortgaged()) {
+                    return "Ô \"" + other.getName() + "\" cùng bộ màu đang bị thế chấp — phải chuộc hết cả bộ!";
+                }
+                if (other.getHouseLevel() < prop.getHouseLevel()) {
+                    return "Luật xây đều tay: Phải nâng \"" + other.getName() + "\" lên Cấp " + prop.getHouseLevel() + " trước!";
+                }
+            }
+            if (p.getBalance() < prop.getHouseCost()) {
+                return "Không đủ tiền nâng nhà (Cần $" + prop.getHouseCost() + ", hiện có $" + p.getBalance() + ").";
+            }
+            return null;
+        }
+
+        static String getDowngradeBlockReason(Player p, PropertySquare prop) {
+            if (p == null || prop == null || prop.getOwner() != p) {
+                return "Bạn không sở hữu ô đất này.";
+            }
+            if (prop.getHouseLevel() <= 0) {
+                return "Ô đất chưa có nhà để bán.";
+            }
+            ColorGroup cg = prop.getColorGroup();
+            if (cg != null) {
+                for (PropertySquare other : p.getOwnedPropertiesByColorGroup(cg)) {
+                    if (other.getHouseLevel() > prop.getHouseLevel()) {
+                        return "Luật bán đều tay: Phải bán bớt nhà ở \"" + other.getName()
+                                + "\" (Cấp " + other.getHouseLevel() + ") trước!";
+                    }
+                }
+            }
+            return null;
+        }
+
+        static boolean canDowngradeProperty(Player p, PropertySquare prop) {
+            return getDowngradeBlockReason(p, prop) == null;
         }
     }
 
@@ -865,6 +936,7 @@ public class GameUI {
          */
         private void beginBoardRoll() {
             if (state.subState != BoardSubState.WAIT_ROLL) return;
+            state.autoEndTurnAfterModal = false;
             state.passedGoThisTurn = false;
             state.passGoRewardThisTurn = 0;
             state.dice.roll();
@@ -876,6 +948,22 @@ public class GameUI {
             rebuildHotspots();
         }
 
+        private void returnGetOutOfJailCardToDeck() {
+            if (!state.heldGetOutOfJailCards.isEmpty()) {
+                Card card = state.heldGetOutOfJailCards.remove(0);
+                if (card.getCardType() == CardType.COMMUNITY_CHEST) {
+                    state.board.getCommunityChestDeck().returnCard(card);
+                } else {
+                    state.board.getChanceDeck().returnCard(card);
+                }
+            } else {
+                state.board.getChanceDeck().returnCard(new ProjectOop.card.ActionCard(
+                        "JAIL_FREE", CardType.CHANCE, "Thẻ ra tù miễn phí",
+                        "Thẻ này được giữ lại cho đến khi cần dùng hoặc bán lại.",
+                        (p, a, b) -> p.addOutOfJailTicket(), true));
+            }
+        }
+
         /**
          * Xử lý sau hiệu ứng hiện to tổng điểm: kiểm tra tù / speeding 3 lần đôi / bắt đầu nhảy ô.
          */
@@ -883,36 +971,63 @@ public class GameUI {
             Player activeP = state.activePlayer();
             int steps = state.dice.getTotal();
 
-            // 1. Nếu đang ở tù (JailSquare)
+            // 1. Nếu đang ở tù (Cách 3: Tung xúc xắc thử vận may ra số đôi)
             if (activeP.isInJail()) {
                 JailSquare jailSq = (JailSquare) state.board.getSquare(JailSquare.JAIL_POSITION);
                 activeP.setTurnsInJail(activeP.getTurnsInJail() + 1);
                 activeP.setLastDiceRoll(steps);
 
                 if (state.dice.isDouble()) {
+                    // Ra số đôi: thoát tù ngay và đi theo tổng nút, KHÔNG được tung thêm lượt
                     activeP.releaseFromJail();
-                    state.allowExtraTurnOnDouble = false; // Luật Monopoly: đổ đôi thoát tù không được thêm lượt
-                    state.addLog("🔓 " + activeP.getName() + " đổ ĐÔI thoát tù!");
+                    state.rolledDouble = false;
+                    state.allowExtraTurnOnDouble = false;
+                    state.autoEndTurnAfterModal = false;
+                    state.addLog("🔓 " + activeP.getName() + " đổ ĐÔI (" + state.lastDie1 + "+" + state.lastDie2 + ") thoát tù!");
+                    state.showBoardNotice("🔓 " + activeP.getName() + " đổ ĐÔI ra tù! Di chuyển " + steps + " bước (không được tung thêm).");
                     startHopping(activeP.getPosition(), steps);
                     return;
                 } else if (activeP.getTurnsInJail() >= 3) {
+                    // Lượt thứ 3 không ra đôi: bắt buộc nộp $50, thoát tù và di chuyển đúng số nút lần 3
+                    int balBefore = activeP.getBalance();
+                    boolean bankrupt = false;
                     if (!jailSq.payBail(activeP)) {
-                        activeP.deductMoney(activeP.getBalance());
+                        int paid = balBefore;
+                        activeP.deductMoney(balBefore);
+                        int shortage = JailSquare.BAIL_AMOUNT - paid;
+                        bankrupt = resolveDebtShortageUI(activeP, shortage, null);
                     }
-                    activeP.releaseFromJail();
+                    state.rolledDouble = false;
                     state.allowExtraTurnOnDouble = false;
-                    state.addLog("⌛ Hết 3 lượt tù: " + activeP.getName() + " nộp $" + JailSquare.BAIL_AMOUNT + " ra tù.");
-                    startHopping(activeP.getPosition(), steps);
+                    if (!bankrupt && !activeP.isBankrupt()) {
+                        activeP.releaseFromJail();
+                        state.autoEndTurnAfterModal = false;
+                        state.addLog("⌛ Lượt tù thứ 3: " + activeP.getName() + " bắt buộc nộp $" + JailSquare.BAIL_AMOUNT + " ra tù và đi " + steps + " bước.");
+                        state.showBoardNotice("⌛ Lượt tù 3: Bắt buộc nộp $" + JailSquare.BAIL_AMOUNT + ", ra tù & đi " + steps + " bước!");
+                        startHopping(activeP.getPosition(), steps);
+                    } else {
+                        state.autoEndTurnAfterModal = true;
+                        state.eventTitle = "PHÁ SẢN KHI NỘP PHẠT TÙ!";
+                        state.eventSubtitle = activeP.getName() + " không đủ $" + JailSquare.BAIL_AMOUNT + " nộp phạt ở lượt tù thứ 3!";
+                        state.eventDetail = "Toàn bộ tài sản đã được thu hồi về Ngân hàng.";
+                        state.eventImage = DemoState.UPRIGHT_CARD_FILES[10];
+                        state.eventAccent = new Color(220, 55, 55);
+                        state.subState = BoardSubState.MODAL_EVENT;
+                        rebuildHotspots();
+                    }
                     return;
                 } else {
+                    // Không ra đôi ở lượt 1 hoặc lượt 2: giữ nguyên trong tù và KẾT THÚC LƯỢT NGAY
                     state.rolledDouble = false;
-                    state.eventTitle = "TIẾP TỤC Ở TRONG TÙ";
-                    state.eventSubtitle = activeP.getName() + " không đổ được đôi (Lượt " + activeP.getTurnsInJail() + "/3).";
-                    state.eventDetail = "Lần sau có thể nộp bảo lãnh $50 hoặc dùng Thẻ Ra Tù.";
+                    state.allowExtraTurnOnDouble = false;
+                    state.autoEndTurnAfterModal = true;
+                    state.eventTitle = "KHÔNG RA ĐÔI — Ở LẠI TÙ (" + activeP.getTurnsInJail() + "/3)";
+                    state.eventSubtitle = activeP.getName() + " tung được " + state.lastDie1 + " + " + state.lastDie2 + " (Không phải số đôi).";
+                    state.eventDetail = "Bạn vẫn ở nguyên trong tù và lượt chơi kết thúc. Lượt sau có thể nộp $50, dùng thẻ Ra tù hoặc tung tiếp.";
                     state.eventImage = DemoState.UPRIGHT_CARD_FILES[10];
                     state.eventAccent = new Color(235, 115, 45);
                     state.subState = BoardSubState.MODAL_EVENT;
-                    state.addLog("🔒 " + activeP.getName() + " ở lại tù (" + activeP.getTurnsInJail() + "/3).");
+                    state.addLog("🔒 " + activeP.getName() + " không ra đôi -> ở lại tù (" + activeP.getTurnsInJail() + "/3).");
                     rebuildHotspots();
                     return;
                 }
@@ -923,19 +1038,22 @@ public class GameUI {
             if (speeding) {
                 state.rolledDouble = false;
                 state.allowExtraTurnOnDouble = false;
+                state.pendingPostModalRedirect = false;
+                state.autoEndTurnAfterModal = true;
                 state.eventTitle = "VI PHẠM TỐC ĐỘ (3 LẦN ĐÔI)!";
                 state.eventSubtitle = activeP.getName() + " đổ đôi 3 lần liên tiếp và bị áp giải vào Nhà Tù!";
-                state.eventDetail = "Vị trí hiện tại: Ô #10 (Nhà Tù) • Không nhận $200 qua ô GO.";
+                state.eventDetail = "Vị trí: Ô #10 (Nhà Tù) • Không nhận $200 qua GO • Lượt kết thúc ngay.";
                 state.eventImage = DemoState.UPRIGHT_CARD_FILES[30];
                 state.eventAccent = new Color(230, 65, 55);
                 state.subState = BoardSubState.MODAL_EVENT;
-                state.addLog("🚔 " + activeP.getName() + " đổ đôi 3 lần -> Vào Tù!");
+                state.addLog("🚔 " + activeP.getName() + " đổ đôi 3 lần -> Vào Tù & kết thúc lượt!");
                 rebuildHotspots();
                 return;
             }
 
             // 3. Bình thường: bắt đầu nhảy từng ô
             state.allowExtraTurnOnDouble = true;
+            state.autoEndTurnAfterModal = false;
             state.addLog(activeP.getName() + " đổ " + state.lastDie1 + " + " + state.lastDie2 + " = " + steps
                     + (state.rolledDouble ? " (Đổ Đôi!)" : ""));
             startHopping(activeP.getPosition(), steps);
@@ -1031,6 +1149,10 @@ public class GameUI {
                         : (isChance ? "card/assets/card_template_chance.png" : "card/assets/card_template_chest.png");
                 state.eventAccent = isChance ? new Color(245, 130, 35) : new Color(240, 195, 35);
 
+                if (drawn != null && drawn.isKeptByPlayer()) {
+                    state.heldGetOutOfJailCards.add(drawn);
+                }
+
                 if (drawn != null && !"CH_09".equals(drawn.getId()) && !activeP.isInJail() && activeP.getPosition() < posBefore) {
                     state.passedGoThisTurn = true;
                     state.passGoRewardThisTurn += Player.PASS_GO_REWARD;
@@ -1038,12 +1160,15 @@ public class GameUI {
                     state.showBoardNotice("★ " + activeP.getName() + " ĐI QUA Ô BẮT ĐẦU (GO): +$" + Player.PASS_GO_REWARD + "!");
                 }
 
-                // Nếu thẻ bài dịch chuyển người chơi đến ô khác (và không phải vào tù), kích hoạt tiếp ô mới khi đóng modal!
-                if (activeP.getPosition() != posBefore && !activeP.isInJail()) {
-                    state.pendingPostModalRedirect = true;
-                }
+                // Nếu thẻ bài đưa người chơi vào tù: hủy bỏ mọi lượt đôi & kết thúc lượt ngay sau khi đóng thông báo
                 if (activeP.isInJail()) {
                     state.rolledDouble = false;
+                    state.allowExtraTurnOnDouble = false;
+                    state.pendingPostModalRedirect = false;
+                    state.autoEndTurnAfterModal = true;
+                } else if (activeP.getPosition() != posBefore) {
+                    // Nếu thẻ bài dịch chuyển người chơi đến ô khác, kích hoạt tiếp ô mới khi đóng modal!
+                    state.pendingPostModalRedirect = true;
                 }
                 state.subState = BoardSubState.MODAL_EVENT;
                 rebuildHotspots();
@@ -1051,17 +1176,29 @@ public class GameUI {
             }
 
             if (sq instanceof TaxSquare taxSq) {
+                int tax = taxSq.getTaxAmount();
                 int before = activeP.getBalance();
                 taxSq.applyEffect(activeP);
                 int paid = before - activeP.getBalance();
-                checkSoftBankruptcy(activeP);
+                int shortage = Math.max(0, tax - paid);
+                boolean bankrupt = false;
+                if (shortage > 0) {
+                    bankrupt = resolveDebtShortageUI(activeP, shortage, null);
+                }
 
                 state.eventTitle = taxSq.getName().toUpperCase();
-                state.eventSubtitle = activeP.getName() + " nộp thuế $" + paid + " cho Ngân hàng.";
-                state.eventDetail = "Số dư còn lại: $" + activeP.getBalance();
+                if (bankrupt || activeP.isBankrupt()) {
+                    state.autoEndTurnAfterModal = true;
+                    state.eventSubtitle = activeP.getName() + " PHÁ SẢN vì không đủ $" + tax + " nộp thuế!";
+                    state.eventDetail = "Toàn bộ tài sản đã được thu hồi về Ngân hàng.";
+                } else {
+                    state.eventSubtitle = activeP.getName() + " nộp thuế $" + tax + " cho Ngân hàng"
+                            + (shortage > 0 ? " (đã thế chấp tự động để trả nợ)." : ".");
+                    state.eventDetail = "Số dư còn lại: $" + activeP.getBalance();
+                }
                 state.eventImage = DemoState.UPRIGHT_CARD_FILES[sq.getPosition()];
                 state.eventAccent = new Color(220, 75, 70);
-                state.addLog("🏛 " + activeP.getName() + " nộp thuế $" + paid);
+                state.addLog("🏛 " + activeP.getName() + " nộp thuế $" + tax);
                 state.subState = BoardSubState.MODAL_EVENT;
                 rebuildHotspots();
                 return;
@@ -1072,12 +1209,14 @@ public class GameUI {
                 if (jailSq.isGoToJail()) {
                     state.rolledDouble = false;
                     state.allowExtraTurnOnDouble = false;
+                    state.pendingPostModalRedirect = false;
+                    state.autoEndTurnAfterModal = true;
                     state.eventTitle = "VÀO NHÀ TÙ!";
                     state.eventSubtitle = activeP.getName() + " bị đưa thẳng tới Nhà Tù (Ô #10)!";
-                    state.eventDetail = "Không được nhận $200 khi đi qua ô GO.";
+                    state.eventDetail = "Không nhận $200 qua GO • Lượt hiện tại kết thúc ngay.";
                     state.eventImage = DemoState.UPRIGHT_CARD_FILES[30];
                     state.eventAccent = new Color(235, 95, 45);
-                    state.addLog("🚔 " + activeP.getName() + " vào Nhà Tù (#10)!");
+                    state.addLog("🚔 " + activeP.getName() + " vào Nhà Tù (#10) & kết thúc lượt!");
                 } else {
                     state.eventTitle = "THĂM NHÀ TÙ";
                     state.eventSubtitle = activeP.getName() + " chỉ ghé thăm Nhà Tù — hoàn toàn tự do.";
@@ -1125,29 +1264,77 @@ public class GameUI {
             int before = visitor.getBalance();
             asset.applyEffect(visitor); // Real AssetSquare deduct + transfer to owner!
             int paid = before - visitor.getBalance();
-            checkSoftBankruptcy(visitor);
+            int shortage = Math.max(0, rent - paid);
+            boolean bankrupt = false;
+            if (shortage > 0) {
+                bankrupt = resolveDebtShortageUI(visitor, shortage, owner);
+            }
 
-            state.eventTitle = "TRẢ TIỀN THUÊ TÀI SẢN";
-            state.eventSubtitle = visitor.getName() + " trả $" + paid + " cho chủ sở hữu " + owner.getName();
-            state.eventDetail = "Tại " + asset.getName() + " (Tiền thuê quy định: $" + rent + ")";
+            String jailOwnerNote = owner.isInJail() ? " (Chủ đất đang ở tù vẫn nhận tiền thuê!)" : "";
+            if (bankrupt || visitor.isBankrupt()) {
+                state.autoEndTurnAfterModal = true;
+                state.eventTitle = "PHÁ SẢN KHI TRẢ TIỀN THUÊ";
+                state.eventSubtitle = visitor.getName() + " không đủ $" + rent + " trả cho " + owner.getName() + " và bị loại!";
+                state.eventDetail = "Toàn bộ tiền & tài sản của " + visitor.getName() + " đã chuyển cho " + owner.getName() + ".";
+            } else {
+                state.eventTitle = "TRẢ TIỀN THUÊ TÀI SẢN";
+                state.eventSubtitle = visitor.getName() + " trả $" + rent + " cho chủ sở hữu " + owner.getName() + jailOwnerNote;
+                state.eventDetail = "Tại " + asset.getName()
+                        + (shortage > 0 ? " (Đã thế chấp tự động để thanh toán đủ)" : " (Số dư còn: $" + visitor.getBalance() + ")");
+            }
             state.eventImage = DemoState.UPRIGHT_CARD_FILES[asset.getPosition()];
             state.eventAccent = new Color(235, 85, 75);
-            state.addLog("💸 " + visitor.getName() + " trả $" + paid + " cho " + owner.getName());
+            state.addLog("💸 " + visitor.getName() + " trả $" + rent + " cho " + owner.getName());
             state.subState = BoardSubState.MODAL_EVENT;
             rebuildHotspots();
         }
 
-        private void checkSoftBankruptcy(Player p) {
-            if (p.getBalance() <= 0 && p.getNetWorth() <= 0) {
-                p.setBankrupt(true);
-                for (AssetSquare a : new ArrayList<>(p.getOwnedAssets())) {
+        /**
+         * Giải quyết nợ còn thiếu theo đúng quy trình {@link GameController#resolveDebtShortage}:
+         * tự động thế chấp tài sản hợp lệ, nếu vẫn không đủ thì tuyên bố phá sản.
+         */
+        private boolean resolveDebtShortageUI(Player debtor, int shortage, Player creditor) {
+            if (shortage <= 0) return false;
+
+            for (AssetSquare asset : new ArrayList<>(debtor.getOwnedAssets())) {
+                if (debtor.getBalance() >= shortage) break;
+                if (asset.canMortgage(debtor)) {
+                    asset.mortgage(debtor);
+                    state.addLog("🏦 " + debtor.getName() + " tự động thế chấp " + asset.getName() + " (+$" + asset.getMortgageValue() + ")");
+                }
+            }
+
+            if (debtor.getBalance() >= shortage) {
+                debtor.deductMoney(shortage);
+                if (creditor != null) {
+                    creditor.addMoney(shortage);
+                }
+                return false;
+            }
+
+            // Phá sản
+            if (creditor == null) {
+                for (AssetSquare a : new ArrayList<>(debtor.getOwnedAssets())) {
                     a.setOwner(null);
                     a.setMortgaged(false);
                     if (a instanceof PropertySquare prop) prop.setHouseLevel(0);
-                    p.removeAsset(a);
+                    debtor.removeAsset(a);
                 }
-                state.addLog("💀 " + p.getName() + " đã PHÁ SẢN!");
+            } else {
+                creditor.addMoney(debtor.getBalance());
+                for (AssetSquare a : new ArrayList<>(debtor.getOwnedAssets())) {
+                    a.setOwner(creditor);
+                    creditor.addAsset(a);
+                    debtor.removeAsset(a);
+                }
+                while (debtor.useOutOfJailTicket()) {
+                    creditor.addOutOfJailTicket();
+                }
             }
+            debtor.deductMoney(debtor.getBalance());
+            debtor.setBankrupt(true);
+            state.addLog("💀 " + debtor.getName() + " đã PHÁ SẢN!");
+            return true;
         }
 
         private void finishModalAndReturnToBoard() {
@@ -1160,19 +1347,27 @@ public class GameUI {
             }
 
             if (state.activeNonBankruptCount() <= 1) {
+                state.autoEndTurnAfterModal = false;
                 state.subState = BoardSubState.MODAL_GAME_OVER;
                 rebuildHotspots();
                 return;
             }
 
-            if (state.activePlayer().isBankrupt()) {
+            if (state.activePlayer().isBankrupt() || state.autoEndTurnAfterModal) {
+                state.autoEndTurnAfterModal = false;
                 endCurrentTurnAndAdvance();
                 return;
             }
 
             if (state.rolledDouble && state.allowExtraTurnOnDouble && !state.activePlayer().isInJail()) {
-                state.showBoardNotice("⚡ " + state.activePlayer().getName() + " ĐỔ ĐÔI! Bấm ĐỔ TIẾP ở giữa bàn hoặc Kết thúc lượt.");
+                state.hasCompletedRollThisTurn = false;
+                state.subState = BoardSubState.WAIT_ROLL;
+                state.showBoardNotice("⚡ " + state.activePlayer().getName() + " ĐỔ ĐÔI! Bạn được tung xúc xắc thêm 1 lần nữa!");
+                rebuildHotspots();
+                return;
             }
+
+            state.hasCompletedRollThisTurn = true;
             state.subState = BoardSubState.WAIT_END_TURN;
             rebuildHotspots();
         }
@@ -1192,6 +1387,11 @@ public class GameUI {
 
             state.activePlayer().resetConsecutiveDoubles();
             state.rolledDouble = false;
+            state.allowExtraTurnOnDouble = true;
+            state.hasCompletedRollThisTurn = false;
+            state.autoEndTurnAfterModal = false;
+            state.pendingPostModalRedirect = false;
+            state.tradeAwaitingConfirm = false;
             state.turnNumber++;
             state.boardNotice = "";
             state.boardNoticeTicks = 0;
@@ -1433,35 +1633,49 @@ public class GameUI {
                 // Nút đổ xúc xắc ngay trên mặt bàn cờ
                 if (state.subState == BoardSubState.WAIT_ROLL) {
                     if (activeP.isInJail()) {
-                        hotspots.add(new Hotspot("jail_roll", BOARD_X + 140, BOARD_Y + 280, 244, 50, this::beginBoardRoll,
-                                (g, h) -> drawButton3D(g, h, "🎲 Đổ Đôi Ra Tù", new Color(245, 165, 20), true)));
+                        JailSquare jailSq = (JailSquare) state.board.getSquare(JailSquare.JAIL_POSITION);
+                        boolean canBail = activeP.getBalance() >= JailSquare.BAIL_AMOUNT;
+                        boolean hasTicket = activeP.getOutOfJailTicket() > 0;
 
-                        hotspots.add(new Hotspot("jail_bail", BOARD_X + 140, BOARD_Y + 340, 244, 48, () -> {
-                            JailSquare jailSq = (JailSquare) state.board.getSquare(JailSquare.JAIL_POSITION);
-                            if (activeP.getOutOfJailTicket() > 0 && jailSq.useTicketToFree(activeP)) {
-                                state.showBoardNotice("🎫 " + activeP.getName() + " dùng Thẻ Ra Tù miễn phí!");
-                                rebuildHotspots();
-                            } else if (jailSq.payBail(activeP)) {
-                                state.showBoardNotice("💸 " + activeP.getName() + " nộp $" + JailSquare.BAIL_AMOUNT + " bảo lãnh ra tù!");
-                                rebuildHotspots();
+                        hotspots.add(new Hotspot("jail_pay_bail", BOARD_X + 96, BOARD_Y + 208, 332, 44, () -> {
+                            if (jailSq.payBail(activeP)) {
+                                state.allowExtraTurnOnDouble = true;
+                                state.addLog("💸 " + activeP.getName() + " nộp $" + JailSquare.BAIL_AMOUNT + " ra tù trước khi tung.");
+                                state.showBoardNotice("💸 " + activeP.getName() + " nộp $" + JailSquare.BAIL_AMOUNT + " ra tù & tung xúc xắc!");
+                                beginBoardRoll();
                             } else {
-                                state.showBoardNotice("❌ Không đủ $" + JailSquare.BAIL_AMOUNT + " để nộp bảo lãnh!");
+                                state.showBoardNotice("❌ Không đủ $" + JailSquare.BAIL_AMOUNT + "! Hãy bán nhà/thế chấp hoặc thử Cách 3.");
                             }
                         }, (g, h) -> drawButton3D(g, h,
-                                activeP.getOutOfJailTicket() > 0 ? "🎫 Dùng Thẻ Ra Tù" : "💸 Bảo lãnh $50",
-                                new Color(55, 165, 95), activeP.getOutOfJailTicket() > 0 || activeP.getBalance() >= JailSquare.BAIL_AMOUNT)));
+                                "💸 Cách 1: Nộp phạt $" + JailSquare.BAIL_AMOUNT + " & Tung",
+                                canBail ? new Color(46, 155, 88) : new Color(85, 92, 105), canBail)));
+
+                        hotspots.add(new Hotspot("jail_use_card", BOARD_X + 96, BOARD_Y + 260, 332, 44, () -> {
+                            if (activeP.getOutOfJailTicket() > 0 && jailSq.useTicketToFree(activeP)) {
+                                returnGetOutOfJailCardToDeck();
+                                state.allowExtraTurnOnDouble = true;
+                                state.addLog("★ " + activeP.getName() + " dùng Thẻ Ra Tù miễn phí trước khi tung.");
+                                state.showBoardNotice("★ " + activeP.getName() + " dùng Thẻ Ra Tù & tung xúc xắc!");
+                                beginBoardRoll();
+                            } else {
+                                state.showBoardNotice("❌ Chưa có Thẻ Ra Tù! Có thể mua từ người khác qua Giao Dịch.");
+                            }
+                        }, (g, h) -> drawButton3D(g, h,
+                                "★ Cách 2: Dùng thẻ Ra tù (" + activeP.getOutOfJailTicket() + ") & Tung",
+                                hasTicket ? new Color(45, 140, 195) : new Color(85, 92, 105), hasTicket)));
+
+                        hotspots.add(new Hotspot("jail_roll_double", BOARD_X + 96, BOARD_Y + 312, 332, 46, this::beginBoardRoll,
+                                (g, h) -> drawButton3D(g, h,
+                                        "🎲 Cách 3: Tung xúc xắc thử vận may (Đôi)",
+                                        new Color(240, 158, 22), true)));
                     } else {
+                        String rollLabel = (state.rolledDouble && state.allowExtraTurnOnDouble)
+                                ? "⚡ ĐỔ TIẾP (LƯỢT ĐÔI)"
+                                : "🎲 ĐỔ XÚC XẮC";
                         hotspots.add(new Hotspot("roll_center_dice", BOARD_X + 180, BOARD_Y + 205, 164, 84, this::beginBoardRoll, null));
-                        hotspots.add(new Hotspot("roll_board_center", BOARD_X + 144, BOARD_Y + 296, 236, 54, this::beginBoardRoll,
-                                (g, h) -> drawButton3D(g, h, "🎲 ĐỔ XÚC XẮC", new Color(245, 165, 20), true)));
+                        hotspots.add(new Hotspot("roll_board_center", BOARD_X + 132, BOARD_Y + 296, 260, 54, this::beginBoardRoll,
+                                (g, h) -> drawButton3D(g, h, rollLabel, new Color(245, 165, 20), true)));
                     }
-                } else if (state.subState == BoardSubState.WAIT_END_TURN
-                        && state.rolledDouble && state.allowExtraTurnOnDouble
-                        && !activeP.isInJail() && !activeP.isBankrupt()) {
-                    hotspots.add(new Hotspot("roll_double_again", BOARD_X + 132, BOARD_Y + 296, 260, 54, () -> {
-                        state.subState = BoardSubState.WAIT_ROLL;
-                        beginBoardRoll();
-                    }, (g, h) -> drawButton3D(g, h, "⚡ ĐỔ TIẾP (LƯỢT ĐÔI)", new Color(245, 155, 20), true)));
                 }
 
                 // 4 nút điều khiển phía dưới của người chơi đang đến lượt
@@ -1495,12 +1709,17 @@ public class GameUI {
                         g, (int) h.bounds.getX(), (int) h.bounds.getY(), (int) h.bounds.getWidth(), (int) h.bounds.getHeight(),
                         3, "GIAO DỊCH", "TRADING", new Color(220, 125, 35), state.activeNonBankruptCount() > 1))));
 
-                boolean highlightEndTurn = (state.subState == BoardSubState.WAIT_END_TURN);
-                hotspots.add(new Hotspot("btn_dock_end_turn", 809, 620, 136, 86, this::endCurrentTurnAndAdvance,
-                        (g, h) -> applyTransform(g, h, () -> drawDockButtonVisual(
-                                g, (int) h.bounds.getX(), (int) h.bounds.getY(), (int) h.bounds.getWidth(), (int) h.bounds.getHeight(),
-                                4, "KẾT THÚC", "END TURN",
-                                highlightEndTurn ? new Color(42, 135, 235) : new Color(52, 95, 165), true))));
+                boolean canEndTurn = (state.subState == BoardSubState.WAIT_END_TURN && state.hasCompletedRollThisTurn);
+                hotspots.add(new Hotspot("btn_dock_end_turn", 809, 620, 136, 86, () -> {
+                    if (!canEndTurn) {
+                        state.showBoardNotice("⚠️ Bạn phải tung xúc xắc xong mới được kết thúc lượt!");
+                        return;
+                    }
+                    endCurrentTurnAndAdvance();
+                }, (g, h) -> applyTransform(g, h, () -> drawDockButtonVisual(
+                        g, (int) h.bounds.getX(), (int) h.bounds.getY(), (int) h.bounds.getWidth(), (int) h.bounds.getHeight(),
+                        4, "KẾT THÚC", "END TURN",
+                        canEndTurn ? new Color(42, 135, 235) : new Color(52, 72, 102), canEndTurn))));
             } else if (state.subState == BoardSubState.SCORE_SPLASH) {
                 hotspots.add(new Hotspot("skip_splash", BOARD_X, BOARD_Y, BOARD_SIZE, BOARD_SIZE, this::afterScoreSplash, null));
             } else if (state.subState == BoardSubState.MODAL_BUY_PROPERTY) {
@@ -1512,8 +1731,10 @@ public class GameUI {
             } else if (state.subState == BoardSubState.MODAL_TRADE) {
                 buildTradeHotspots();
             } else if (state.subState == BoardSubState.MODAL_EVENT) {
-                hotspots.add(new Hotspot("modal_ok_event", 510, 520, 260, 52, this::finishModalAndReturnToBoard,
-                        (g, h) -> drawButton3D(g, h, "TIẾP TỤC ▶", new Color(45, 165, 225), true)));
+                String okLabel = state.autoEndTurnAfterModal ? "KẾT THÚC LƯỢT ▶" : "TIẾP TỤC ▶";
+                Color okCol = state.autoEndTurnAfterModal ? new Color(220, 95, 45) : new Color(45, 165, 225);
+                hotspots.add(new Hotspot("modal_ok_event", 500, 520, 280, 52, this::finishModalAndReturnToBoard,
+                        (g, h) -> drawButton3D(g, h, okLabel, okCol, true)));
             } else if (state.subState == BoardSubState.MODAL_GAME_OVER) {
                 hotspots.add(new Hotspot("modal_restart", 490, 470, 300, 62, () -> {
                     state.phase = Phase.SELECT_PLAYERS;
@@ -1527,58 +1748,80 @@ public class GameUI {
             Square sq = state.board.getSquare(activeP.getPosition());
 
             if (sq instanceof PropertySquare prop) {
+                int allowedLevel = (prop.getOwner() == null) ? 0 : Math.min(5, prop.getHouseLevel() + 1);
+                state.selectedBuildLevel = allowedLevel;
+
                 for (int lvl = 0; lvl <= 5; lvl++) {
                     final int level = lvl;
                     int col = lvl % 3;
                     int row = lvl / 3;
                     double lx = 472 + col * 186;
-                    double ly = 204 + row * 154;
-                    hotspots.add(new Hotspot("build_lvl_" + lvl, lx, ly, 176, 142, () -> {
-                        boolean selectable = (prop.getOwner() == null)
-                                || (prop.getOwner() == activeP && level > prop.getHouseLevel());
-                        if (selectable) {
-                            state.selectedBuildLevel = level;
-                            rebuildHotspots();
+                    double ly = 194 + row * 144;
+                    hotspots.add(new Hotspot("build_lvl_" + lvl, lx, ly, 176, 136, () -> {
+                        if (level == allowedLevel) {
+                            state.selectedBuildLevel = allowedLevel;
+                        } else if (prop.getOwner() == null) {
+                            state.showBoardNotice("⚠️ Lần đầu chỉ được mua Cấp 0 (Đất trống). Nâng nhà sau khi đủ bộ màu!");
+                        } else if (level <= prop.getHouseLevel()) {
+                            state.showBoardNotice("ℹ️ Ô đất đã đạt Cấp " + prop.getHouseLevel() + ".");
+                        } else {
+                            state.showBoardNotice("⚠️ Chỉ được nâng từng cấp kế tiếp (cần lên Cấp " + allowedLevel + " trước)!");
                         }
-                    }, (g, h) -> drawBuildingLevelCard(g, h, prop, level)));
+                        rebuildHotspots();
+                    }, (g, h) -> drawBuildingLevelCard(g, h, prop, level, allowedLevel)));
                 }
             }
 
+            boolean isOwnedUpgrade = (sq instanceof PropertySquare prop && prop.getOwner() == activeP);
             int cost = (sq instanceof PropertySquare prop)
-                    ? DemoState.propertyCostForLevel(prop, state.selectedBuildLevel)
+                    ? (isOwnedUpgrade ? prop.getHouseCost() : prop.getPrice())
                     : ((AssetSquare) sq).getPrice();
-            boolean canAfford = activeP.getBalance() >= cost;
+            boolean canConfirm = (sq instanceof PropertySquare prop)
+                    ? (isOwnedUpgrade ? prop.canUpgrade(activeP) : prop.canBuy(activeP))
+                    : ((AssetSquare) sq).canBuy(activeP);
 
-            String levelTargetName = switch (state.selectedBuildLevel) {
-                case 0 -> "ĐẤT NỀN (0 NHÀ)";
-                case 5 -> "KHÁCH SẠN";
-                default -> "NHÀ CẤP " + state.selectedBuildLevel;
-            };
-            String buyLabel = (sq instanceof PropertySquare prop)
-                    ? ((prop.getOwner() == null ? "✓ MUA " : "✓ NÂNG LÊN ") + levelTargetName + " ($" + cost + ")")
-                    : ("✓ MUA " + sq.getName().toUpperCase() + " ($" + cost + ")");
+            String buyLabel;
+            if (sq instanceof PropertySquare prop) {
+                if (isOwnedUpgrade) {
+                    String targetName = (state.selectedBuildLevel == 5) ? "KHÁCH SẠN" : ("NHÀ CẤP " + state.selectedBuildLevel);
+                    buyLabel = "✓ NÂNG LÊN " + targetName + " ($" + cost + ")";
+                } else {
+                    buyLabel = "✓ MUA ĐẤT NỀN (0 NHÀ) ($" + cost + ")";
+                }
+            } else {
+                buyLabel = "✓ MUA " + sq.getName().toUpperCase() + " ($" + cost + ")";
+            }
 
             hotspots.add(new Hotspot("modal_confirm_buy", 472, 536, 366, 56, () -> {
-                if (activeP.getBalance() < cost) return;
                 if (sq instanceof PropertySquare prop) {
                     if (prop.getOwner() == null) {
-                        prop.buyAsset(activeP);
-                        int buildExtra = state.selectedBuildLevel * prop.getHouseCost();
-                        if (buildExtra > 0) activeP.deductMoney(buildExtra);
-                        prop.setHouseLevel(state.selectedBuildLevel);
-                    } else if (prop.getOwner() == activeP && state.selectedBuildLevel > prop.getHouseLevel()) {
-                        activeP.deductMoney(cost);
-                        prop.setHouseLevel(state.selectedBuildLevel);
+                        if (!prop.buyAsset(activeP)) {
+                            state.showBoardNotice("❌ Không đủ $" + prop.getPrice() + " để mua " + prop.getName() + "!");
+                            return;
+                        }
+                        state.addLog("🏠 " + activeP.getName() + " mua đất nền " + prop.getName() + " ($" + prop.getPrice() + ")");
+                        state.showBoardNotice("🏠 " + activeP.getName() + " sở hữu " + prop.getName() + " (Đất trống 0 nhà)");
+                    } else if (prop.getOwner() == activeP) {
+                        if (!prop.upgrade(activeP)) {
+                            String reason = DemoState.getUpgradeBlockReason(activeP, prop);
+                            state.showBoardNotice("⚠️ " + (reason != null ? reason : "Chưa đủ điều kiện nâng cấp!"));
+                            return;
+                        }
+                        state.addLog("🏗️ " + activeP.getName() + " nâng " + prop.getName() + " -> " + DemoState.formatPropertyLevelShort(prop));
+                        state.showBoardNotice("🏗️ " + activeP.getName() + " nâng " + prop.getName()
+                                + " (" + DemoState.formatPropertyLevelShort(prop) + ")");
                     }
-                    state.showBoardNotice("🏠 " + activeP.getName() + " sở hữu " + prop.getName()
-                            + " (" + DemoState.formatPropertyLevelShort(prop) + ")");
                 } else if (sq instanceof AssetSquare asset) {
-                    asset.buyAsset(activeP);
+                    if (!asset.buyAsset(activeP)) {
+                        state.showBoardNotice("❌ Không đủ $" + asset.getPrice() + " để mua " + asset.getName() + "!");
+                        return;
+                    }
+                    state.addLog("🏢 " + activeP.getName() + " đã mua " + asset.getName() + " ($" + cost + ")");
                     state.showBoardNotice("🏢 " + activeP.getName() + " đã mua " + asset.getName() + " (-$" + cost + ")");
                 }
                 finishModalAndReturnToBoard();
             }, (g, h) -> drawButton3D(g, h, buyLabel,
-                    canAfford ? new Color(45, 185, 75) : new Color(105, 110, 120), canAfford)));
+                    canConfirm ? new Color(45, 185, 75) : new Color(105, 110, 120), canConfirm)));
 
             hotspots.add(new Hotspot("modal_skip_buy", 854, 536, 166, 56, this::finishModalAndReturnToBoard,
                     (g, h) -> drawButton3D(g, h, "⏭ BỎ QUA", new Color(95, 108, 128), true)));
@@ -1628,40 +1871,34 @@ public class GameUI {
 
                 AssetSquare sel = owned.get(state.manageSelectedIdx);
                 if (sel instanceof PropertySquare prop) {
-                    int curLvl = prop.getHouseLevel();
-                    boolean canUp = prop.canUpgrade(activeP)
-                            || (!prop.isMortgaged() && curLvl < 5 && activeP.getBalance() >= prop.getHouseCost());
+                    boolean canUp = prop.canUpgrade(activeP);
 
                     hotspots.add(new Hotspot("manage_upgrade", mx + 498, my + 340, 212, 46, () -> {
-                        if (prop.isMortgaged()) {
-                            state.manageFeedback = "❌ Đất đang thế chấp — hãy chuộc lại trước!";
-                        } else if (prop.canUpgrade(activeP) && prop.upgrade(activeP)) {
+                        if (prop.upgrade(activeP)) {
                             state.manageFeedback = "✅ Nâng \"" + prop.getName() + "\" lên "
                                     + DemoState.formatPropertyLevelFull(prop) + " (-$" + prop.getHouseCost() + ")";
-                        } else if (curLvl < 5 && activeP.getBalance() >= prop.getHouseCost()) {
-                            activeP.deductMoney(prop.getHouseCost());
-                            prop.setHouseLevel(curLvl + 1);
-                            state.manageFeedback = "✅ Nâng \"" + prop.getName() + "\" lên "
-                                    + DemoState.formatPropertyLevelFull(prop) + " (-$" + prop.getHouseCost() + ")";
+                            state.addLog("🏗️ " + activeP.getName() + " nâng " + prop.getName() + " -> " + DemoState.formatPropertyLevelShort(prop));
                         } else {
-                            state.manageFeedback = (curLvl >= 5)
-                                    ? "ℹ️ Đã đạt cấp Khách sạn (Cấp 5) tối đa!"
-                                    : "❌ Không đủ $" + prop.getHouseCost() + " để nâng cấp nhà!";
+                            String reason = DemoState.getUpgradeBlockReason(activeP, prop);
+                            state.manageFeedback = "❌ " + (reason != null ? reason : "Chưa đủ điều kiện nâng cấp!");
                         }
                         rebuildHotspots();
                     }, (g, h) -> drawButton3D(g, h, "▲ Nâng cấp (-$" + prop.getHouseCost() + ")",
                             canUp ? new Color(45, 165, 85) : new Color(90, 98, 112), canUp)));
 
-                    boolean canDown = prop.getHouseLevel() > 0;
+                    boolean canDown = DemoState.canDowngradeProperty(activeP, prop);
                     int refund = prop.getHouseCost() / 2;
                     hotspots.add(new Hotspot("manage_downgrade", mx + 724, my + 340, 212, 46, () -> {
-                        if (prop.getHouseLevel() > 0) {
+                        if (DemoState.canDowngradeProperty(activeP, prop)) {
                             prop.setHouseLevel(prop.getHouseLevel() - 1);
                             activeP.addMoney(refund);
                             state.manageFeedback = "▼ Bán bớt nhà tại \"" + prop.getName() + "\" -> "
                                     + DemoState.formatPropertyLevelShort(prop) + " (+$" + refund + ")";
-                            rebuildHotspots();
+                        } else {
+                            String reason = DemoState.getDowngradeBlockReason(activeP, prop);
+                            state.manageFeedback = "❌ " + (reason != null ? reason : "Không thể bán nhà lúc này!");
                         }
+                        rebuildHotspots();
                     }, (g, h) -> drawButton3D(g, h, "▼ Bán nhà (+$" + refund + ")",
                             canDown ? new Color(210, 130, 35) : new Color(90, 98, 112), canDown)));
                 }
@@ -1762,8 +1999,68 @@ public class GameUI {
                 state.tradeRequestedAssets.removeIf(a -> !TradeValidator.isAssetTradable(receiver, a));
             } else {
                 state.tradeRequestedAssets.clear();
+                state.tradeAwaitingConfirm = false;
             }
 
+            TradeOffer currentOffer = buildCurrentTradeOffer();
+            TradeValidationResult valRes = (receiver != null)
+                    ? TradeValidator.validate(currentOffer)
+                    : TradeValidationResult.fail("Chưa có đối tác hợp lệ để giao dịch.");
+
+            if (state.tradeAwaitingConfirm) {
+                if (!valRes.isValid() || receiver == null) {
+                    state.tradeAwaitingConfirm = false;
+                    state.tradeFeedback = "❌ " + valRes.getErrorMessage();
+                } else {
+                    // BƯỚC 2: ĐỐI TÁC XEM TÓM TẮT & CHỌN ACCEPT / DECLINE
+                    hotspots.add(new Hotspot("trade_back_edit", mx + 22, my + mh - 56, 220, 42, () -> {
+                        state.tradeAwaitingConfirm = false;
+                        state.tradeFeedback = "";
+                        rebuildHotspots();
+                    }, (g, h) -> drawButton3D(g, h, "◀ SỬA LẠI ĐỀ NGHỊ", new Color(65, 90, 130), true)));
+
+                    hotspots.add(new Hotspot("trade_partner_accept", mx + 260, my + mh - 56, 330, 42, () -> {
+                        TradeOffer finalOffer = buildCurrentTradeOffer();
+                        TradeValidationResult finalCheck = TradeValidator.validate(finalOffer);
+                        if (!finalCheck.isValid()) {
+                            state.tradeAwaitingConfirm = false;
+                            state.tradeFeedback = "❌ " + finalCheck.getErrorMessage();
+                            rebuildHotspots();
+                            return;
+                        }
+                        if (TradeExecutor.executeTrade(finalOffer)) {
+                            String msg = "🎉 Giao dịch thành công: " + sender.getName() + " ⇄ " + receiver.getName() + "!";
+                            state.addLog(msg);
+                            state.showBoardNotice(msg);
+                            state.tradeAwaitingConfirm = false;
+                            state.subState = state.returnSubState;
+                            rebuildHotspots();
+                        } else {
+                            state.tradeAwaitingConfirm = false;
+                            state.tradeFeedback = "❌ Giao dịch thất bại trong quá trình thực thi!";
+                            rebuildHotspots();
+                        }
+                    }, (g, h) -> drawButton3D(g, h, "✓ ĐỒNG Ý GIAO DỊCH (ACCEPT)", new Color(42, 175, 85), true)));
+
+                    hotspots.add(new Hotspot("trade_partner_decline", mx + 608, my + mh - 56, 280, 42, () -> {
+                        String msg = "👋 " + receiver.getName() + " đã từ chối lời đề nghị giao dịch của " + sender.getName() + ".";
+                        state.addLog(msg);
+                        state.showBoardNotice(msg);
+                        state.tradeAwaitingConfirm = false;
+                        state.subState = state.returnSubState;
+                        rebuildHotspots();
+                    }, (g, h) -> drawButton3D(g, h, "✕ TỪ CHỐI (DECLINE)", new Color(210, 75, 55), true)));
+
+                    hotspots.add(new Hotspot("trade_close", mx + mw - 182, my + mh - 56, 160, 42, () -> {
+                        state.tradeAwaitingConfirm = false;
+                        state.subState = state.returnSubState;
+                        rebuildHotspots();
+                    }, (g, h) -> drawButton3D(g, h, "✕ ĐÓNG", new Color(145, 60, 60), true)));
+                    return;
+                }
+            }
+
+            // BƯỚC 1: SOẠN THẢO LỜI ĐỀ NGHỊ GIAO DỊCH
             // Tab chọn đối tác
             int px = mx + 440;
             for (int i = 0; i < state.playerCount; i++) {
@@ -1778,6 +2075,7 @@ public class GameUI {
                     state.tradeRequestedTickets = 0;
                     state.tradeRequestedAssets.clear();
                     state.tradePageRight = 0;
+                    state.tradeAwaitingConfirm = false;
                     state.tradeFeedback = "";
                     rebuildHotspots();
                 }, (g, h) -> drawButton3D(g, h, p.getName(),
@@ -1791,17 +2089,13 @@ public class GameUI {
                 buildTradeSideHotspots(mx + 562, my + 74, false, receiver);
             }
 
-            TradeOffer currentOffer = buildCurrentTradeOffer();
-            TradeValidationResult valRes = (receiver != null)
-                    ? TradeValidator.validate(currentOffer)
-                    : TradeValidationResult.fail("Chưa có đối tác hợp lệ để giao dịch.");
-
             hotspots.add(new Hotspot("trade_reset", mx + 22, my + mh - 56, 150, 42, () -> {
                 state.resetTradeDraft();
                 rebuildHotspots();
             }, (g, h) -> drawButton3D(g, h, "↺ Làm mới", new Color(75, 90, 115), true)));
 
-            hotspots.add(new Hotspot("trade_execute", mx + 430, my + mh - 56, 310, 42, () -> {
+            String partnerUpper = (receiver != null) ? receiver.getName().toUpperCase() : "ĐỐI TÁC";
+            hotspots.add(new Hotspot("trade_send_offer", mx + 310, my + mh - 56, 480, 42, () -> {
                 TradeOffer offer = buildCurrentTradeOffer();
                 TradeValidationResult res = TradeValidator.validate(offer);
                 if (!res.isValid()) {
@@ -1809,19 +2103,14 @@ public class GameUI {
                     rebuildHotspots();
                     return;
                 }
-                if (TradeExecutor.executeTrade(offer)) {
-                    String msg = "✓ Giao dịch thành công: " + sender.getName() + " ⇄ " + receiver.getName() + "!";
-                    state.showBoardNotice(msg);
-                    state.subState = state.returnSubState;
-                    rebuildHotspots();
-                } else {
-                    state.tradeFeedback = "❌ Giao dịch không thể thực thi.";
-                    rebuildHotspots();
-                }
-            }, (g, h) -> drawButton3D(g, h, "⇄ THỰC HIỆN GIAO DỊCH",
-                    valRes.isValid() ? new Color(45, 175, 85) : new Color(95, 102, 115), valRes.isValid())));
+                state.tradeFeedback = "";
+                state.tradeAwaitingConfirm = true;
+                rebuildHotspots();
+            }, (g, h) -> drawButton3D(g, h, "📩 GỬI ĐỀ NGHỊ CHO " + partnerUpper,
+                    valRes.isValid() ? new Color(45, 165, 225) : new Color(95, 102, 115), valRes.isValid())));
 
             hotspots.add(new Hotspot("trade_close", mx + mw - 182, my + mh - 56, 160, 42, () -> {
+                state.tradeAwaitingConfirm = false;
                 state.subState = state.returnSubState;
                 rebuildHotspots();
             }, (g, h) -> drawButton3D(g, h, "✕ ĐÓNG", new Color(165, 65, 65), true)));
@@ -1834,11 +2123,12 @@ public class GameUI {
 
             int[] cashDeltas = {-50, 50, 200};
             String[] cashLabels = {"-$50", "+$50", "+$200"};
+            int[] cashXs = {sx + 212, sx + 274, sx + 336};
+            int[] cashWs = {56, 56, 64};
             for (int i = 0; i < cashDeltas.length; i++) {
                 final int d = cashDeltas[i];
                 final String lbl = cashLabels[i];
-                int bx = sx + 225 + i * 74;
-                hotspots.add(new Hotspot("trade_" + tag + "c_" + i, bx, sy + 48, 68, 30, () -> {
+                hotspots.add(new Hotspot("trade_" + tag + "c_" + i, cashXs[i], sy + 48, cashWs[i], 30, () -> {
                     if (isSender) {
                         state.tradeOfferedCash = Math.max(0, Math.min(maxCash, state.tradeOfferedCash + d));
                     } else {
@@ -1849,14 +2139,36 @@ public class GameUI {
                 }, (g, h) -> drawButton3D(g, h, lbl, new Color(55, 105, 145), true)));
             }
 
-            hotspots.add(new Hotspot("trade_" + tag + "t_minus", sx + 225, sy + 86, 48, 28, () -> {
+            hotspots.add(new Hotspot("trade_" + tag + "c_input", sx + 406, sy + 48, 94, 30, () -> {
+                int curCash = isSender ? state.tradeOfferedCash : state.tradeRequestedCash;
+                String input = JOptionPane.showInputDialog(ownerFrame,
+                        "Nhập số tiền mặt của " + sidePlayer.getName() + " (Tối đa $" + maxCash + "):",
+                        String.valueOf(curCash));
+                if (input != null) {
+                    try {
+                        int val = Integer.parseInt(input.trim());
+                        if (val < 0 || val > maxCash) {
+                            state.tradeFeedback = "❌ Số tiền phải nằm trong khoảng $0 – $" + maxCash + "!";
+                        } else {
+                            if (isSender) state.tradeOfferedCash = val;
+                            else state.tradeRequestedCash = val;
+                            state.tradeFeedback = "";
+                        }
+                    } catch (NumberFormatException ex) {
+                        state.tradeFeedback = "❌ Vui lòng nhập số nguyên hợp lệ!";
+                    }
+                    rebuildHotspots();
+                }
+            }, (g, h) -> drawButton3D(g, h, "✎ Nhập $", new Color(75, 118, 165), true)));
+
+            hotspots.add(new Hotspot("trade_" + tag + "t_minus", sx + 212, sy + 86, 48, 28, () -> {
                 if (isSender) state.tradeOfferedTickets = Math.max(0, state.tradeOfferedTickets - 1);
                 else state.tradeRequestedTickets = Math.max(0, state.tradeRequestedTickets - 1);
                 state.tradeFeedback = "";
                 rebuildHotspots();
             }, (g, h) -> drawButton3D(g, h, "-1", new Color(75, 85, 105), true)));
 
-            hotspots.add(new Hotspot("trade_" + tag + "t_plus", sx + 281, sy + 86, 48, 28, () -> {
+            hotspots.add(new Hotspot("trade_" + tag + "t_plus", sx + 266, sy + 86, 48, 28, () -> {
                 if (isSender) state.tradeOfferedTickets = Math.min(maxTickets, state.tradeOfferedTickets + 1);
                 else state.tradeRequestedTickets = Math.min(maxTickets, state.tradeRequestedTickets + 1);
                 state.tradeFeedback = "";
@@ -2225,11 +2537,23 @@ public class GameUI {
 
         private void paintBoardCenterDecor(Graphics2D g) {
             if (state.subState != BoardSubState.ROLLING_DICE && state.subState != BoardSubState.SCORE_SPLASH) {
+                Player activeP = state.activePlayer();
+                if (state.subState == BoardSubState.WAIT_ROLL && activeP != null && activeP.isInJail()) {
+                    drawRoundedGlassPanel(g, BOARD_X + 80, BOARD_Y + 144, 364, 224, 16,
+                            new Color(14, 22, 36, 245), new Color(235, 115, 45));
+                    drawCenteredOutlinedText(g,
+                            "🔒 ĐANG Ở TRONG TÙ — Lượt " + (activeP.getTurnsInJail() + 1) + "/3",
+                            BOARD_X + 86, BOARD_Y + 148, 352, 28, fMed, new Color(255, 195, 85), Color.BLACK);
+                    drawCenteredOutlinedText(g,
+                            "Vẫn thu tiền thuê, xây/bán nhà, thế chấp & giao dịch",
+                            BOARD_X + 86, BOARD_Y + 176, 352, 22, fTiny, new Color(175, 225, 255), Color.BLACK);
+                    return;
+                }
+
                 drawRestingBoardDie(g, BOARD_X + 236, BOARD_Y + 250, -0.14, state.lastDie1, 44);
                 drawRestingBoardDie(g, BOARD_X + 292, BOARD_Y + 230, 0.20, state.lastDie2, 44);
 
-                if (state.subState == BoardSubState.WAIT_END_TURN
-                        && !(state.rolledDouble && state.allowExtraTurnOnDouble && !state.activePlayer().isInJail())) {
+                if (state.subState == BoardSubState.WAIT_END_TURN) {
                     g.setColor(new Color(14, 24, 38, 200));
                     g.fillRoundRect(BOARD_X + 114, BOARD_Y + 296, 296, 46, 14, 14);
                     g.setColor(new Color(115, 215, 255, 190));
@@ -2237,7 +2561,7 @@ public class GameUI {
                     g.drawRoundRect(BOARD_X + 114, BOARD_Y + 296, 296, 46, 14, 14);
                     drawCenteredOutlinedText(g, "Vừa đổ: " + (state.lastDie1 + state.lastDie2) + " điểm",
                             BOARD_X + 114, BOARD_Y + 298, 296, 22, fSmall, new Color(255, 228, 105), Color.BLACK);
-                    drawCenteredOutlinedText(g, "Chọn 4 nút dưới hoặc KẾT THÚC",
+                    drawCenteredOutlinedText(g, "Dùng 3 nút dưới hoặc bấm KẾT THÚC",
                             BOARD_X + 114, BOARD_Y + 318, 296, 20, fTiny, Color.WHITE, Color.BLACK);
                 }
             }
@@ -2793,12 +3117,29 @@ public class GameUI {
             g.drawString("Thế chấp nhận: +$" + sel.getMortgageValue() + "   •   Chuộc: -$" + sel.getUnmortgageCost(), infoX, my + 200);
 
             if (sel instanceof PropertySquare prop) {
+                ColorGroup cg = prop.getColorGroup();
+                int ownedInGroup = (cg != null) ? activeP.getOwnedPropertiesByColorGroup(cg).size() : 0;
+                int totalInGroup = (cg != null) ? cg.getTotalProperties() : 0;
+                String cgLabel = (cg != null) ? cg.getDisplayName() : "Không rõ";
+
                 g.setColor(new Color(255, 215, 110));
-                g.drawString("Hiện tại: " + DemoState.formatPropertyLevelFull(prop), infoX, my + 230);
-                g.drawString("Chi phí nâng nhà: $" + prop.getHouseCost() + " / cấp", infoX, my + 256);
-                g.setColor(activeP.hasFullColorGroup(prop.getColorGroup()) ? new Color(115, 235, 145) : new Color(210, 215, 225));
-                g.drawString("Trọn bộ màu (" + prop.getColorGroup() + "): "
-                        + (activeP.hasFullColorGroup(prop.getColorGroup()) ? "Đủ bộ" : "Chưa đủ"), infoX, my + 282);
+                g.drawString("Hiện tại: " + DemoState.formatPropertyLevelFull(prop), infoX, my + 228);
+                g.drawString("Chi phí nâng nhà: $" + prop.getHouseCost() + " / cấp", infoX, my + 252);
+                g.setColor(activeP.hasFullColorGroup(cg) ? new Color(115, 235, 145) : new Color(255, 175, 120));
+                g.drawString("Bộ màu " + cgLabel + ": " + ownedInGroup + "/" + totalInGroup
+                        + (activeP.hasFullColorGroup(cg) ? " (Đủ bộ ✓)" : " (Chưa đủ bộ)"), infoX, my + 276);
+
+                if (prop.getHouseLevel() < 5 && !prop.canUpgrade(activeP)) {
+                    String reason = DemoState.getUpgradeBlockReason(activeP, prop);
+                    if (reason != null) {
+                        g.setFont(fTiny);
+                        g.setColor(new Color(255, 155, 110));
+                        List<String> warnLines = CardArtGenerator.wrapText("⚠ " + reason, g.getFontMetrics(), 278);
+                        for (int wi = 0; wi < Math.min(2, warnLines.size()); wi++) {
+                            g.drawString(warnLines.get(wi), infoX, my + 302 + wi * 16);
+                        }
+                    }
+                }
             } else {
                 g.setColor(new Color(165, 225, 200));
                 g.drawString("Loại: " + ((sel instanceof RailroadSquare) ? "Ga Tàu Hỏa" : "Công Ty Tiện Ích"), infoX, my + 230);
@@ -2903,12 +3244,44 @@ public class GameUI {
             int mx = 90, my = 76, mw = 1100, mh = 544;
             drawRoundedGlassPanel(g, mx, my, mw, mh, 20, new Color(18, 28, 44, 248), new Color(235, 145, 45));
 
+            Player sender = state.activePlayer();
+            Player receiver = getSelectedTradePartner();
+
+            if (state.tradeAwaitingConfirm && receiver != null) {
+                TradeOffer offer = buildCurrentTradeOffer();
+                g.setPaint(new GradientPaint(mx + 14, my + 12, new Color(45, 145, 195), mx + mw - 14, my + 56, new Color(25, 88, 138)));
+                g.fillRoundRect(mx + 14, my + 12, mw - 28, 44, 12, 12);
+                drawCenteredOutlinedText(g,
+                        "🔔 LƯỢT PHẢN HỒI CỦA " + receiver.getName().toUpperCase() + " — XÁC NHẬN GIAO DỊCH",
+                        mx + 14, my + 12, mw - 28, 44, fMed, Color.WHITE, Color.BLACK);
+
+                int senderAfter = sender.getBalance() - offer.getOfferedCash() + offer.getRequestedCash();
+                int receiverAfter = receiver.getBalance() - offer.getRequestedCash() + offer.getOfferedCash();
+
+                paintTradeSummarySideCard(g, mx + 22, my + 74, 516, 344,
+                        "👉 " + sender.getName().toUpperCase() + " ĐƯA RA:",
+                        new Color(65, 185, 225),
+                        offer.getOfferedCash(), offer.getOfferedJailCards(), offer.getOfferedProperties(),
+                        sender.getBalance(), senderAfter,
+                        "(Không đưa ra tài sản — Yêu cầu một chiều)");
+
+                paintTradeSummarySideCard(g, mx + 562, my + 74, 516, 344,
+                        "👈 " + receiver.getName().toUpperCase() + " CẦN ĐÁP ỨNG:",
+                        new Color(245, 175, 55),
+                        offer.getRequestedCash(), offer.getRequestedJailCards(), offer.getRequestedProperties(),
+                        receiver.getBalance(), receiverAfter,
+                        "(Không cần trả gì — Tặng quà một chiều)");
+
+                drawRoundedGlassPanel(g, mx + 22, my + 428, mw - 44, 42, 10, new Color(12, 20, 32), new Color(85, 185, 225));
+                drawCenteredOutlinedText(g,
+                        receiver.getName() + ", bạn có đồng ý chấp thuận lời đề nghị giao dịch này từ " + sender.getName() + " không?",
+                        mx + 28, my + 428, mw - 56, 42, fMed, new Color(255, 228, 120), Color.BLACK);
+                return;
+            }
+
             g.setPaint(new GradientPaint(mx + 14, my + 12, new Color(195, 108, 28), mx + 410, my + 56, new Color(135, 70, 18)));
             g.fillRoundRect(mx + 14, my + 12, 410, 44, 12, 12);
             drawOutlinedText(g, "GIAO DỊCH & THƯƠNG LƯỢNG (TRADE)", mx + 28, my + 41, fMed, Color.WHITE, Color.BLACK);
-
-            Player sender = state.activePlayer();
-            Player receiver = getSelectedTradePartner();
 
             paintTradeSidePanel(g, mx + 22, my + 74, true, sender,
                     state.tradeOfferedCash, state.tradeOfferedTickets, state.tradeOfferedAssets, state.tradePageLeft);
@@ -2928,13 +3301,68 @@ public class GameUI {
 
             String statusMsg = (state.tradeFeedback != null && !state.tradeFeedback.isEmpty())
                     ? state.tradeFeedback
-                    : (valRes.isValid() ? "✅ Giao dịch hợp lệ! Bấm THỰC HIỆN GIAO DỊCH để trao đổi ngay." : "ℹ " + valRes.getErrorMessage());
+                    : (valRes.isValid()
+                            ? "✅ Đề nghị hợp lệ! Bấm GỬI ĐỀ NGHỊ để " + receiver.getName() + " xác nhận."
+                            : "ℹ " + valRes.getErrorMessage());
             Color statusCol = (state.tradeFeedback != null && state.tradeFeedback.startsWith("❌"))
                     ? new Color(255, 120, 120)
                     : (valRes.isValid() ? new Color(120, 240, 165) : new Color(255, 215, 125));
 
             drawRoundedGlassPanel(g, mx + 22, my + 428, mw - 44, 42, 10, new Color(12, 20, 32), new Color(60, 88, 122));
             drawCenteredOutlinedText(g, statusMsg, mx + 28, my + 428, mw - 56, 42, fSmall, statusCol, Color.BLACK);
+        }
+
+        private void paintTradeSummarySideCard(Graphics2D g, int sx, int sy, int sw, int sh,
+                                               String heading, Color accent,
+                                               int cash, int jailCards, List<AssetSquare> props,
+                                               int balanceBefore, int balanceAfter, String emptyNote) {
+            drawRoundedGlassPanel(g, sx, sy, sw, sh, 14, new Color(22, 32, 48), accent);
+            drawOutlinedText(g, heading, sx + 16, sy + 32, fTitle, accent, Color.BLACK);
+
+            int y = sy + 64;
+            g.setFont(fSmall);
+            g.setColor(new Color(195, 220, 245));
+            g.drawString("Số dư hiện tại: $" + balanceBefore + "  ➔  Sau giao dịch: $" + balanceAfter, sx + 16, y);
+            y += 28;
+
+            if (cash == 0 && jailCards == 0 && props.isEmpty()) {
+                drawCenteredOutlinedText(g, emptyNote, sx + 16, sy + 140, sw - 32, 40, fMed, Color.LIGHT_GRAY, Color.BLACK);
+                return;
+            }
+
+            if (cash > 0) {
+                drawOutlinedText(g, "• Tiền mặt: $" + cash, sx + 16, y, fMed, new Color(135, 245, 165), Color.BLACK);
+                y += 28;
+            }
+            if (jailCards > 0) {
+                drawOutlinedText(g, "• Thẻ ra tù miễn phí: " + jailCards + " vé", sx + 16, y, fMed, new Color(255, 225, 110), Color.BLACK);
+                y += 28;
+            }
+            if (!props.isEmpty()) {
+                drawOutlinedText(g, "• Bất động sản (" + props.size() + " ô):", sx + 16, y, fMed, Color.WHITE, Color.BLACK);
+                y += 24;
+                int maxShow = Math.min(props.size(), 6);
+                for (int i = 0; i < maxShow; i++) {
+                    AssetSquare a = props.get(i);
+                    Color cgCol = (a instanceof PropertySquare p)
+                            ? DemoState.awtColorFor(p.getColorGroup())
+                            : new Color(85, 130, 175);
+                    g.setColor(cgCol);
+                    g.fillRoundRect(sx + 24, y - 12, 10, 16, 3, 3);
+                    String line = "#" + a.getPosition() + " " + a.getName()
+                            + (a instanceof PropertySquare p && p.getColorGroup() != null ? " (" + p.getColorGroup().getDisplayName() + ")" : "")
+                            + (a.isMortgaged() ? " [Đang thế chấp]" : "");
+                    g.setFont(fSmall);
+                    g.setColor(new Color(220, 238, 255));
+                    g.drawString(line, sx + 40, y);
+                    y += 24;
+                }
+                if (props.size() > maxShow) {
+                    g.setFont(fTiny);
+                    g.setColor(Color.LIGHT_GRAY);
+                    g.drawString("... và " + (props.size() - maxShow) + " bất động sản khác", sx + 40, y);
+                }
+            }
         }
 
         private void paintTradeSidePanel(Graphics2D g, int sx, int sy, boolean isSender, Player sidePlayer,
@@ -3040,8 +3468,25 @@ public class GameUI {
                     new Color(255, 220, 75), Color.BLACK);
 
             if (sq instanceof PropertySquare prop) {
-                drawOutlinedText(g, "CHỌN CẤP ĐẦU TƯ (Cấp 0: Đất trống • Cấp 1–4: Nhà • Cấp 5: Khách sạn):",
-                        mx + 252, my + 100, new Font("SansSerif", Font.BOLD, 14), new Color(255, 225, 110), Color.BLACK);
+                String headHint = (prop.getOwner() == null)
+                        ? "BƯỚC ĐẦU: CHỈ MUA ĐẤT NỀN CẤP 0 (Nâng nhà từ lượt quay lại sau khi đủ bộ màu):"
+                        : "NÂNG CẤP TỪNG BƯỚC (Hiện tại: Cấp " + prop.getHouseLevel()
+                                + " ➔ Kế tiếp: " + (prop.getHouseLevel() + 1 == 5 ? "Khách Sạn" : "Cấp " + (prop.getHouseLevel() + 1)) + "):";
+                drawOutlinedText(g, headHint,
+                        mx + 252, my + 94, new Font("SansSerif", Font.BOLD, 12), new Color(255, 225, 110), Color.BLACK);
+
+                if (prop.getOwner() == activeP && !prop.canUpgrade(activeP)) {
+                    String reason = DemoState.getUpgradeBlockReason(activeP, prop);
+                    if (reason != null) {
+                        g.setColor(new Color(145, 52, 26, 235));
+                        g.fillRoundRect(mx + 252, 479, 548, 24, 8, 8);
+                        g.setColor(new Color(255, 175, 110));
+                        g.setStroke(new BasicStroke(1.4f));
+                        g.drawRoundRect(mx + 252, 479, 548, 24, 8, 8);
+                        drawCenteredOutlinedText(g, "⚠ " + reason, mx + 254, 479, 544, 24,
+                                new Font("SansSerif", Font.BOLD, 11), Color.WHITE, Color.BLACK);
+                    }
+                }
             } else {
                 drawOutlinedText(g, "THÔNG TIN Ô ĐẶC BIỆT:", mx + 252, my + 104, fMed,
                         new Color(255, 225, 110), Color.BLACK);
@@ -3064,21 +3509,24 @@ public class GameUI {
             }
         }
 
-        private void drawBuildingLevelCard(Graphics2D g, Hotspot h, PropertySquare prop, int level) {
+        private void drawBuildingLevelCard(Graphics2D g, Hotspot h, PropertySquare prop, int level, int allowedLevel) {
             applyTransform(g, h, () -> {
                 int x = (int) h.bounds.getX(), y = (int) h.bounds.getY();
                 int w = (int) h.bounds.getWidth(), height = (int) h.bounds.getHeight();
                 Player activeP = state.activePlayer();
-                boolean alreadyBuilt = (prop.getOwner() == activeP && level <= prop.getHouseLevel());
-                boolean selected = (state.selectedBuildLevel == level);
-                int cost = DemoState.propertyCostForLevel(prop, level);
-                boolean affordable = activeP.getBalance() >= cost;
+                boolean unowned = (prop.getOwner() == null);
+                boolean alreadyBuilt = (!unowned && prop.getOwner() == activeP && level <= prop.getHouseLevel());
+                boolean isTarget = (level == allowedLevel);
+                boolean isLocked = (level > allowedLevel);
+                boolean canAct = isTarget && (unowned ? prop.canBuy(activeP) : prop.canUpgrade(activeP));
+                int stepCost = (unowned && level == 0) ? prop.getPrice() : prop.getHouseCost();
 
-                Color bg = selected ? new Color(54, 64, 42, 245)
-                        : (level == 5 ? new Color(40, 28, 38, 232) : new Color(26, 36, 52, 230));
-                Color border = selected ? new Color(255, 215, 55)
-                        : (alreadyBuilt ? new Color(75, 175, 105)
-                                : (level == 5 ? new Color(220, 95, 95) : new Color(75, 105, 145)));
+                Color bg = isTarget
+                        ? (canAct ? new Color(46, 68, 44, 245) : new Color(56, 48, 38, 240))
+                        : (alreadyBuilt ? new Color(26, 48, 38, 230) : new Color(24, 30, 42, 215));
+                Color border = isTarget
+                        ? (canAct ? new Color(255, 215, 55) : new Color(235, 145, 55))
+                        : (alreadyBuilt ? new Color(75, 175, 105) : new Color(65, 80, 105));
                 drawRoundedGlassPanel(g, x, y, w, height, 14, bg, border);
 
                 String[] capNames = {
@@ -3090,23 +3538,23 @@ public class GameUI {
                     "Khách Sạn (Cấp 5)"
                 };
 
-                drawCenteredOutlinedText(g, capNames[level], x + 6, y + 8, w - 12, 24, fSmall,
-                        selected ? new Color(255, 225, 85) : (level == 5 ? new Color(255, 165, 165) : Color.WHITE),
-                        Color.BLACK);
+                Color titleCol = isTarget ? new Color(255, 225, 85)
+                        : (isLocked ? new Color(155, 165, 180) : (level == 5 ? new Color(255, 165, 165) : Color.WHITE));
+                drawCenteredOutlinedText(g, capNames[level], x + 6, y + 6, w - 12, 22, fSmall, titleCol, Color.BLACK);
 
                 // Vẽ biểu tượng trực quan: Cấp 0 = đất nền, Cấp 1..4 = 1..4 nhà xanh, Cấp 5 = khách sạn đỏ
                 if (level == 0) {
                     BufferedImage landImg = assets.get("square/assets/cap_1_dat_nen.png");
                     if (landImg != null) {
-                        g.drawImage(landImg, x + (w - 46) / 2, y + 36, 46, 46, null);
+                        g.drawImage(landImg, x + (w - 44) / 2, y + 32, 44, 44, null);
                     }
                 } else if (level <= 4) {
                     BufferedImage houseImg = assets.get("square/assets/house.png");
-                    int hSz = (level <= 3) ? 30 : 26;
+                    int hSz = (level <= 3) ? 28 : 24;
                     int hGap = (level <= 3) ? 6 : 4;
                     int totalW = level * hSz + (level - 1) * hGap;
                     int hx = x + (w - totalW) / 2;
-                    int hy = y + 38 + (44 - hSz) / 2;
+                    int hy = y + 34 + (40 - hSz) / 2;
                     for (int k = 0; k < level; k++) {
                         if (houseImg != null) {
                             g.drawImage(houseImg, hx + k * (hSz + hGap), hy, hSz, hSz, null);
@@ -3115,25 +3563,34 @@ public class GameUI {
                 } else {
                     BufferedImage hotelImg = assets.get("square/assets/hotel.png");
                     if (hotelImg != null) {
-                        g.drawImage(hotelImg, x + (w - 48) / 2, y + 35, 48, 48, null);
+                        g.drawImage(hotelImg, x + (w - 46) / 2, y + 32, 46, 46, null);
                     }
                 }
 
                 if (alreadyBuilt) {
-                    drawCenteredOutlinedText(g, "✓ Đã đạt cấp này", x + 6, y + 98, w - 12, 28,
+                    drawCenteredOutlinedText(g, "✓ Đã đạt cấp này", x + 6, y + 86, w - 12, 26,
                             fSmall, new Color(115, 235, 145), Color.BLACK);
-                } else {
+                } else if (isLocked) {
+                    String lockText = unowned ? "🔒 Mua Cấp 0 trước" : ("🔒 Lên Cấp " + allowedLevel + " trước");
+                    drawCenteredOutlinedText(g, lockText, x + 6, y + 84, w - 12, 20,
+                            fTiny, new Color(185, 195, 210), Color.BLACK);
                     drawCenteredOutlinedText(g,
-                            affordable ? ("Chi phí: $" + cost) : ("Cần $" + cost + " (Thiếu)"),
-                            x + 6, y + 92, w - 12, 20, fTiny,
-                            affordable ? new Color(175, 230, 255) : new Color(255, 125, 125), Color.BLACK);
+                            "Thuê dự kiến: $" + DemoState.propertyRentAtLevel(prop, level),
+                            x + 6, y + 106, w - 12, 20, fTiny,
+                            new Color(165, 185, 205), Color.BLACK);
+                } else {
+                    String costText = unowned
+                            ? (activeP.getBalance() >= stepCost ? ("Giá đất: $" + stepCost) : ("Cần $" + stepCost + " (Thiếu)"))
+                            : (canAct ? ("Nâng cấp: $" + stepCost) : (activeP.getBalance() < stepCost ? "Thiếu $" + stepCost : "Chưa đủ ĐK nâng"));
+                    drawCenteredOutlinedText(g, costText, x + 6, y + 84, w - 12, 20, fTiny,
+                            canAct ? new Color(175, 230, 255) : new Color(255, 145, 125), Color.BLACK);
                     drawCenteredOutlinedText(g,
                             "Tiền thuê: $" + DemoState.propertyRentAtLevel(prop, level),
-                            x + 6, y + 114, w - 12, 20, fSmall,
+                            x + 6, y + 106, w - 12, 20, fSmall,
                             new Color(255, 215, 110), Color.BLACK);
                 }
 
-                if (selected && !alreadyBuilt) {
+                if (canAct) {
                     g.setColor(new Color(45, 195, 65));
                     g.fillOval(x + w - 26, y + height - 26, 20, 20);
                     drawCenteredOutlinedText(g, "✓", x + w - 26, y + height - 26, 20, 20,
