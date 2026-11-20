@@ -32,6 +32,109 @@ public class GameUI {
 
     public static final int LOGICAL_W = 1280;
     public static final int LOGICAL_H = 720;
+    public static final int FULL_HD_W = 1920;
+    public static final int FULL_HD_H = 1080;
+
+    private static String resolvedUiFontFamily = null;
+    private static String resolvedSymbolFontFamily = null;
+
+    static String getUiFontFamily() {
+        if (resolvedUiFontFamily != null) {
+            return resolvedUiFontFamily;
+        }
+        String[] preferred = {"Segoe UI", "Tahoma", "Verdana", Font.DIALOG};
+        String[] available = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames();
+        Set<String> availSet = new HashSet<>();
+        for (String name : available) {
+            availSet.add(name.toLowerCase(Locale.ROOT));
+        }
+        for (String cand : preferred) {
+            if (availSet.contains(cand.toLowerCase(Locale.ROOT))) {
+                resolvedUiFontFamily = cand;
+                return resolvedUiFontFamily;
+            }
+        }
+        resolvedUiFontFamily = Font.DIALOG;
+        return resolvedUiFontFamily;
+    }
+
+    static String getSymbolFontFamily() {
+        if (resolvedSymbolFontFamily != null) {
+            return resolvedSymbolFontFamily;
+        }
+        String[] available = GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames();
+        Set<String> availSet = new HashSet<>();
+        for (String name : available) {
+            availSet.add(name.toLowerCase(Locale.ROOT));
+        }
+        for (String cand : new String[]{"Segoe UI Symbol", Font.SANS_SERIF}) {
+            if (availSet.contains(cand.toLowerCase(Locale.ROOT))) {
+                resolvedSymbolFontFamily = cand;
+                return resolvedSymbolFontFamily;
+            }
+        }
+        resolvedSymbolFontFamily = Font.SANS_SERIF;
+        return resolvedSymbolFontFamily;
+    }
+
+    static Font uiFont(int style, int size) {
+        return new Font(getUiFontFamily(), style, size);
+    }
+
+    static Font symbolFont(Font primary) {
+        return new Font(getSymbolFontFamily(), primary.getStyle(), primary.getSize());
+    }
+
+    static int measureSmartWidth(Graphics2D g, Font baseFont, String text) {
+        if (text == null || text.isEmpty()) return 0;
+        if (baseFont.canDisplayUpTo(text) == -1) {
+            return g.getFontMetrics(baseFont).stringWidth(text);
+        }
+        Font symFont = symbolFont(baseFont);
+        int width = 0;
+        int len = text.length();
+        int i = 0;
+        while (i < len) {
+            boolean useBase = baseFont.canDisplay(text.codePointAt(i));
+            int start = i;
+            while (i < len) {
+                int cp = text.codePointAt(i);
+                if (baseFont.canDisplay(cp) != useBase) break;
+                i += Character.charCount(cp);
+            }
+            Font segFont = useBase ? baseFont : symFont;
+            width += g.getFontMetrics(segFont).stringWidth(text.substring(start, i));
+        }
+        return width;
+    }
+
+    static void drawSmartString(Graphics2D g, String text, int x, int y, Font baseFont) {
+        if (text == null || text.isEmpty()) return;
+        if (baseFont.canDisplayUpTo(text) == -1) {
+            g.setFont(baseFont);
+            g.drawString(text, x, y);
+            return;
+        }
+        Font symFont = symbolFont(baseFont);
+        int curX = x;
+        int len = text.length();
+        int i = 0;
+        while (i < len) {
+            boolean useBase = baseFont.canDisplay(text.codePointAt(i));
+            int start = i;
+            while (i < len) {
+                int cp = text.codePointAt(i);
+                if (baseFont.canDisplay(cp) != useBase) break;
+                i += Character.charCount(cp);
+            }
+            String seg = text.substring(start, i);
+            Font segFont = useBase ? baseFont : symFont;
+            g.setFont(segFont);
+            g.drawString(seg, curX, y);
+            curX += g.getFontMetrics(segFont).stringWidth(seg);
+        }
+        g.setFont(baseFont);
+    }
 
     public enum Phase {
         SELECT_PLAYERS,
@@ -92,12 +195,17 @@ public class GameUI {
             JFrame frame = new JFrame("Cờ Tỷ Phú Việt Nam — Monopoly Edition");
             frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
 
+            Rectangle screenBounds = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+            int initW = Math.min(FULL_HD_W, screenBounds.width);
+            int initH = Math.min(FULL_HD_H, screenBounds.height);
+
             DemoStagePanel stage = new DemoStagePanel(assets, state, frame);
-            stage.setPreferredSize(new Dimension(LOGICAL_W, LOGICAL_H));
+            stage.setPreferredSize(new Dimension(initW, initH));
             frame.setContentPane(stage);
             frame.pack();
             frame.setMinimumSize(new Dimension(960, 540));
             frame.setLocationRelativeTo(null);
+            frame.setExtendedState(frame.getExtendedState() | JFrame.MAXIMIZED_BOTH);
 
             if (assets.get("player/assets/mr_monopoly.png") != null) {
                 frame.setIconImage(assets.get("player/assets/mr_monopoly.png"));
@@ -113,7 +221,7 @@ public class GameUI {
         if (!scratchDir.exists()) scratchDir.mkdirs();
 
         DemoStagePanel stage = new DemoStagePanel(assets, state, null);
-        stage.setSize(LOGICAL_W, LOGICAL_H);
+        stage.setSize(FULL_HD_W, FULL_HD_H);
 
         // 1. SELECT_PLAYERS
         state.phase = Phase.SELECT_PLAYERS;
@@ -212,9 +320,9 @@ public class GameUI {
     }
 
     private static void renderToPng(DemoStagePanel stage, File outFile) {
-        BufferedImage img = new BufferedImage(LOGICAL_W, LOGICAL_H, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage img = new BufferedImage(FULL_HD_W, FULL_HD_H, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g2 = img.createGraphics();
-        stage.renderScene(g2, LOGICAL_W, LOGICAL_H);
+        stage.renderScene(g2, FULL_HD_W, FULL_HD_H);
         g2.dispose();
         try {
             ImageIO.write(img, "PNG", outFile);
@@ -230,6 +338,12 @@ public class GameUI {
     static class AssetCache {
         private final File projectRoot;
         private final Map<String, BufferedImage> cache = new HashMap<>();
+        private final Map<String, BufferedImage> scaledCache = new LinkedHashMap<>(256, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, BufferedImage> eldest) {
+                return size() > 256;
+            }
+        };
 
         AssetCache() {
             this.projectRoot = findProjectRoot();
@@ -298,6 +412,53 @@ public class GameUI {
                 cache.put(relativePath, null);
                 return null;
             }
+        }
+
+        BufferedImage getScaled(BufferedImage src, int targetW, int targetH) {
+            if (src == null || targetW <= 0 || targetH <= 0) {
+                return src;
+            }
+            if (src.getWidth() == targetW && src.getHeight() == targetH) {
+                return src;
+            }
+            String key = System.identityHashCode(src) + "@" + targetW + "x" + targetH;
+            BufferedImage cached = scaledCache.get(key);
+            if (cached != null) {
+                return cached;
+            }
+
+            BufferedImage current = src;
+            int cw = src.getWidth();
+            int ch = src.getHeight();
+
+            // Thu nhỏ đa bước (Progressive Halving) khi ảnh gốc lớn hơn nhiều lần kích thước hiển thị
+            while (cw / 2 >= targetW && ch / 2 >= targetH) {
+                cw = Math.max(targetW, cw / 2);
+                ch = Math.max(targetH, ch / 2);
+                BufferedImage next = new BufferedImage(cw, ch, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g2 = next.createGraphics();
+                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+                g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+                g2.setRenderingHint(RenderingHints.KEY_ALPHA_INTERPOLATION, RenderingHints.VALUE_ALPHA_INTERPOLATION_QUALITY);
+                g2.drawImage(current, 0, 0, cw, ch, null);
+                g2.dispose();
+                current = next;
+            }
+
+            if (cw != targetW || ch != targetH) {
+                BufferedImage fin = new BufferedImage(targetW, targetH, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g2 = fin.createGraphics();
+                g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+                g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+                g2.setRenderingHint(RenderingHints.KEY_ALPHA_INTERPOLATION, RenderingHints.VALUE_ALPHA_INTERPOLATION_QUALITY);
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.drawImage(current, 0, 0, targetW, targetH, null);
+                g2.dispose();
+                current = fin;
+            }
+
+            scaledCache.put(key, current);
+            return current;
         }
     }
 
@@ -760,11 +921,11 @@ public class GameUI {
         private final List<Hotspot> hotspots = new ArrayList<>();
         private javax.swing.Timer loopTimer;
 
-        private final Font fBig = new Font("SansSerif", Font.BOLD, 30);
-        private final Font fTitle = new Font("SansSerif", Font.BOLD, 22);
-        private final Font fMed = new Font("SansSerif", Font.BOLD, 16);
-        private final Font fSmall = new Font("SansSerif", Font.BOLD, 13);
-        private final Font fTiny = new Font("SansSerif", Font.PLAIN, 12);
+        private final Font fBig = uiFont(Font.BOLD, 30);
+        private final Font fTitle = uiFont(Font.BOLD, 22);
+        private final Font fMed = uiFont(Font.BOLD, 17);
+        private final Font fSmall = uiFont(Font.BOLD, 14);
+        private final Font fTiny = uiFont(Font.BOLD, 12);
 
         private static final int BOARD_SIZE = 524;
         private static final int BOARD_X = (LOGICAL_W - BOARD_SIZE) / 2; // 378
@@ -2233,11 +2394,25 @@ public class GameUI {
             g2.dispose();
         }
 
+        private void drawSharpImage(Graphics2D g, BufferedImage img, int x, int y, int w, int h) {
+            if (img == null || w <= 0 || h <= 0) return;
+            AffineTransform tx = g.getTransform();
+            double sx = Math.hypot(tx.getScaleX(), tx.getShearY());
+            double sy = Math.hypot(tx.getShearX(), tx.getScaleY());
+            int pxW = Math.max(1, (int) Math.round(w * sx));
+            int pxH = Math.max(1, (int) Math.round(h * sy));
+            BufferedImage sharp = assets.getScaled(img, pxW, pxH);
+            g.drawImage(sharp, x, y, w, h, null);
+        }
+
         void renderScene(Graphics2D g2, int targetW, int targetH) {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
             g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
             g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+            g2.setRenderingHint(RenderingHints.KEY_ALPHA_INTERPOLATION, RenderingHints.VALUE_ALPHA_INTERPOLATION_QUALITY);
 
             g2.scale((double) targetW / LOGICAL_W, (double) targetH / LOGICAL_H);
 
@@ -2255,7 +2430,7 @@ public class GameUI {
             if (board != null) {
                 Composite old = g.getComposite();
                 g.setComposite(AlphaComposite.getInstance(AlphaComposite.SRC_OVER, 0.14f));
-                g.drawImage(board, (LOGICAL_W - 680) / 2, 20, 680, 680, null);
+                drawSharpImage(g, board, (LOGICAL_W - 680) / 2, 20, 680, 680);
                 g.setComposite(old);
             }
         }
@@ -2295,7 +2470,7 @@ public class GameUI {
                 BufferedImage tok = assets.get(DemoState.TOKEN_FILES[p.tokenIdx]);
                 if (tok != null) {
                     int ts = Math.min(126, w - 34);
-                    g.drawImage(tok, x + (w - ts) / 2, y + 66, ts, ts, null);
+                    drawSharpImage(g, tok, x + (w - ts) / 2, y + 66, ts, ts);
                 }
 
                 drawCenteredOutlinedText(g, "Quân " + DemoState.TOKEN_NAMES[p.tokenIdx],
@@ -2374,7 +2549,7 @@ public class GameUI {
                 BufferedImage tok = assets.get(DemoState.TOKEN_FILES[p.tokenIdx]);
                 if (tok != null) {
                     int ts = Math.min(104, w - 50);
-                    g.drawImage(tok, x + (w - ts) / 2, y + 92, ts, ts, null);
+                    drawSharpImage(g, tok, x + (w - ts) / 2, y + 92, ts, ts);
                 }
 
                 int dSize = Math.min(58, (w - 46) / 2);
@@ -2384,8 +2559,8 @@ public class GameUI {
                 BufferedImage d1 = assets.get("dice/assets/dice_" + p.orderDie1 + ".png");
                 BufferedImage d2 = assets.get("dice/assets/dice_" + p.orderDie2 + ".png");
                 if (p.orderRolled || p.orderRollingTicks > 0) {
-                    if (d1 != null) g.drawImage(d1, dx1, dy, dSize, dSize, null);
-                    if (d2 != null) g.drawImage(d2, dx2, dy, dSize, dSize, null);
+                    if (d1 != null) drawSharpImage(g, d1, dx1, dy, dSize, dSize);
+                    if (d2 != null) drawSharpImage(g, d2, dx2, dy, dSize, dSize);
                 } else {
                     g.setColor(new Color(40, 52, 72));
                     g.fillRoundRect(dx1, dy, dSize, dSize, 10, 10);
@@ -2433,7 +2608,7 @@ public class GameUI {
             if (boardImg != null) {
                 g.setColor(new Color(0, 0, 0, 150));
                 g.fillRoundRect(BOARD_X + 8, BOARD_Y + 10, BOARD_SIZE, BOARD_SIZE, 12, 12);
-                g.drawImage(boardImg, BOARD_X, BOARD_Y, BOARD_SIZE, BOARD_SIZE, null);
+                drawSharpImage(g, boardImg, BOARD_X, BOARD_Y, BOARD_SIZE, BOARD_SIZE);
                 g.setColor(new Color(220, 185, 70));
                 g.setStroke(new BasicStroke(2.5f));
                 g.drawRect(BOARD_X, BOARD_Y, BOARD_SIZE, BOARD_SIZE);
@@ -2464,7 +2639,7 @@ public class GameUI {
                 g.setStroke(new BasicStroke(2f));
                 g.drawRoundRect(bx, by, 108, 26, 12, 12);
                 drawCenteredOutlinedText(g, "+$" + Player.PASS_GO_REWARD + " QUA GO!",
-                        bx, by, 108, 26, new Font("SansSerif", Font.BOLD, 11), Color.WHITE, Color.BLACK);
+                        bx, by, 108, 26, uiFont(Font.BOLD, 11), Color.WHITE, Color.BLACK);
             }
 
             paintTopPlayersBar(g);
@@ -2574,12 +2749,12 @@ public class GameUI {
             dg.translate(cx, cy);
             dg.rotate(angle);
             BufferedImage img = assets.get("dice/assets/dice_" + face + ".png");
-            if (img != null) dg.drawImage(img, -size / 2, -size / 2, size, size, null);
+            if (img != null) drawSharpImage(dg, img, -size / 2, -size / 2, size, size);
             dg.dispose();
         }
 
         private void paintTopPlayersBar(Graphics2D g) {
-            Font fTotal = new Font("SansSerif", Font.BOLD, 11);
+            Font fTotal = uiFont(Font.BOLD, 11);
             for (int i = 0; i < state.playerCount; i++) {
                 Rectangle2D.Double r = getTopPillBounds(i);
                 int x = (int) r.x, y = (int) r.y, w = (int) r.width, h = (int) r.height;
@@ -2615,7 +2790,7 @@ public class GameUI {
                 g.fillOval(x, avY, avSize, avSize);
                 BufferedImage tok = assets.get(DemoState.TOKEN_FILES[slot.tokenIdx]);
                 if (tok != null) {
-                    g.drawImage(tok, x + 2, avY + 2, avSize - 4, avSize - 4, null);
+                    drawSharpImage(g, tok, x + 2, avY + 2, avSize - 4, avSize - 4);
                 }
                 g.setColor(isTurn ? new Color(255, 230, 85) : Color.WHITE);
                 g.setStroke(new BasicStroke(isTurn ? 2.4f : 1.6f));
@@ -2631,7 +2806,7 @@ public class GameUI {
                     int cash = (p != null) ? p.getBalance() : 0;
                     int totalAsset = state.computeTotalAssetValue(p);
                     drawOutlinedText(g, "$" + cash, tx, py + 37,
-                            (w >= 180) ? new Font("SansSerif", Font.BOLD, 18) : fMed,
+                            (w >= 180) ? uiFont(Font.BOLD, 18) : fMed,
                             new Color(255, 245, 175), new Color(15, 20, 30));
                     drawOutlinedText(g, "Tổng TS: $" + totalAsset, tx, py + 52,
                             fTotal, new Color(215, 250, 235), new Color(10, 18, 28));
@@ -2646,7 +2821,7 @@ public class GameUI {
                     g.setStroke(new BasicStroke(1.4f));
                     g.drawRoundRect(gx, gy, 66, 17, 8, 8);
                     drawCenteredOutlinedText(g, "+$" + state.passGoRewardThisTurn + " GO",
-                            gx, gy, 66, 17, new Font("SansSerif", Font.BOLD, 10), Color.WHITE, Color.BLACK);
+                            gx, gy, 66, 17, uiFont(Font.BOLD, 10), Color.WHITE, Color.BLACK);
                 }
             }
         }
@@ -2666,8 +2841,8 @@ public class GameUI {
             String turnLine1 = "Lượt " + state.turnNumber + " của";
             String turnLine2 = (activeP != null) ? activeP.getName() : "";
 
-            Font fTurnTop = new Font("SansSerif", Font.BOLD, 22);
-            Font fTurnName = new Font("SansSerif", Font.BOLD, 26);
+            Font fTurnTop = uiFont(Font.BOLD, 22);
+            Font fTurnName = uiFont(Font.BOLD, 26);
             g.setFont(fTurnTop);
             FontMetrics fm1 = g.getFontMetrics();
             drawOutlinedText(g, turnLine1, 1254 - fm1.stringWidth(turnLine1), 658, fTurnTop, Color.WHITE, Color.BLACK);
@@ -2748,7 +2923,7 @@ public class GameUI {
                 g.fillRoundRect(icx + 1, icy - 2, 11, 11, 3, 3);
             }
 
-            Font fBtn = new Font("SansSerif", Font.BOLD, 12);
+            Font fBtn = uiFont(Font.BOLD, 12);
             drawCenteredOutlinedText(g, line1, x + 4, y + 50, w - 8, 17, fBtn, Color.WHITE, Color.BLACK);
             drawCenteredOutlinedText(g, line2, x + 4, y + 66, w - 8, 16, fTiny, new Color(255, 232, 145), Color.BLACK);
         }
@@ -2796,7 +2971,7 @@ public class GameUI {
                 }
                 BufferedImage bImg = assets.get(bPath);
                 if (bImg != null) {
-                    g.drawImage(bImg, bx - 8, by - 8, 16, 16, null);
+                    drawSharpImage(g, bImg, bx - 8, by - 8, 16, 16);
                 }
                 if (badgeText != null) {
                     g.setColor(badgeBg);
@@ -2805,7 +2980,7 @@ public class GameUI {
                     g.setStroke(new BasicStroke(1f));
                     g.drawRoundRect(bx + 2, by - 12, 13, 12, 4, 4);
                     drawCenteredOutlinedText(g, badgeText, bx + 2, by - 12, 13, 12,
-                            new Font("SansSerif", Font.BOLD, 9), Color.WHITE, Color.BLACK);
+                            uiFont(Font.BOLD, 9), Color.WHITE, Color.BLACK);
                 }
             }
         }
@@ -2826,7 +3001,7 @@ public class GameUI {
                 g.fillOval(cx - 11, cy + 6, 22, 8);
 
                 BufferedImage tok = assets.get(DemoState.TOKEN_FILES[slot.tokenIdx]);
-                if (tok != null) g.drawImage(tok, cx - 14, cy - 15, 28, 28, null);
+                if (tok != null) drawSharpImage(g, tok, cx - 14, cy - 15, 28, 28);
             }
 
             // Vẽ người chơi ĐANG TỚI LƯỢT sau cùng (phóng to hơn + nổi trên ô + mũi tên trỏ xuống)
@@ -2868,7 +3043,7 @@ public class GameUI {
             int tokY = (int) (baseY - 36 - hopArc + idleBob);
             BufferedImage activeTok = assets.get(DemoState.TOKEN_FILES[activeSlot.tokenIdx]);
             if (activeTok != null) {
-                g.drawImage(activeTok, tokX, tokY, tokSize, tokSize, null);
+                drawSharpImage(g, activeTok, tokX, tokY, tokSize, tokSize);
             } else {
                 g.setColor(DemoState.TOKEN_COLORS[activeSlot.tokenIdx]);
                 g.fillOval(tokX, tokY, tokSize, tokSize);
@@ -2897,7 +3072,7 @@ public class GameUI {
             g.setColor(new Color(255, 230, 85));
             g.setStroke(new BasicStroke(1.4f));
             g.drawRoundRect(tipX - 22, tipY - 44, 44, 16, 7, 7);
-            drawCenteredOutlinedText(g, "LƯỢT", tipX - 22, tipY - 44, 44, 16, new Font("SansSerif", Font.BOLD, 10), Color.WHITE, Color.BLACK);
+            drawCenteredOutlinedText(g, "LƯỢT", tipX - 22, tipY - 44, 44, 16, uiFont(Font.BOLD, 10), Color.WHITE, Color.BLACK);
         }
 
         // ---------------------------------------------------------------------
@@ -2944,7 +3119,7 @@ public class GameUI {
             dg.translate(gx, gy - height);
             dg.rotate(angle);
             BufferedImage img = assets.get("dice/assets/dice_" + face + ".png");
-            if (img != null) dg.drawImage(img, -size / 2, -size / 2, size, size, null);
+            if (img != null) drawSharpImage(dg, img, -size / 2, -size / 2, size, size);
             dg.dispose();
         }
 
@@ -2987,20 +3162,20 @@ public class GameUI {
                 Graphics2D g1 = (Graphics2D) sg.create();
                 g1.translate(-70, -80);
                 g1.rotate(-0.16);
-                g1.drawImage(d1, -36, -36, 72, 72, null);
+                drawSharpImage(g1, d1, -36, -36, 72, 72);
                 g1.dispose();
             }
             if (d2 != null) {
                 Graphics2D g2 = (Graphics2D) sg.create();
                 g2.translate(70, -80);
                 g2.rotate(0.16);
-                g2.drawImage(d2, -36, -36, 72, 72, null);
+                drawSharpImage(g2, d2, -36, -36, 72, 72);
                 g2.dispose();
             }
 
             int total = state.lastDie1 + state.lastDie2;
             String numStr = String.valueOf(total);
-            Font numFont = new Font("SansSerif", Font.BOLD, 108);
+            Font numFont = uiFont(Font.BOLD, 108);
             sg.setFont(numFont);
             FontMetrics nfm = sg.getFontMetrics();
             int nw = nfm.stringWidth(numStr);
@@ -3014,7 +3189,7 @@ public class GameUI {
             sg.setPaint(new GradientPaint(0, -25, new Color(255, 250, 165), 0, 62, new Color(255, 175, 15)));
             sg.drawString(numStr, -nw / 2, 54);
 
-            drawCenteredOutlinedText(sg, "ĐIỂM!", -120, 68, 240, 38, new Font("SansSerif", Font.BOLD, 32),
+            drawCenteredOutlinedText(sg, "ĐIỂM!", -120, 68, 240, 38, uiFont(Font.BOLD, 32),
                     Color.WHITE, new Color(40, 15, 5));
 
             if (state.rolledDouble) {
@@ -3102,7 +3277,7 @@ public class GameUI {
 
             BufferedImage cardImg = assets.get(DemoState.UPRIGHT_CARD_FILES[sel.getPosition()]);
             if (cardImg != null) {
-                g.drawImage(cardImg, mx + 502, my + 94, 142, 224, null);
+                drawSharpImage(g, cardImg, mx + 502, my + 94, 142, 224);
                 g.setColor(new Color(220, 195, 110));
                 g.setStroke(new BasicStroke(2f));
                 g.drawRoundRect(mx + 502, my + 94, 142, 224, 10, 10);
@@ -3126,8 +3301,8 @@ public class GameUI {
                 g.drawString("Hiện tại: " + DemoState.formatPropertyLevelFull(prop), infoX, my + 228);
                 g.drawString("Chi phí nâng nhà: $" + prop.getHouseCost() + " / cấp", infoX, my + 252);
                 g.setColor(activeP.hasFullColorGroup(cg) ? new Color(115, 235, 145) : new Color(255, 175, 120));
-                g.drawString("Bộ màu " + cgLabel + ": " + ownedInGroup + "/" + totalInGroup
-                        + (activeP.hasFullColorGroup(cg) ? " (Đủ bộ ✓)" : " (Chưa đủ bộ)"), infoX, my + 276);
+                drawSmartString(g, "Bộ màu " + cgLabel + ": " + ownedInGroup + "/" + totalInGroup
+                        + (activeP.hasFullColorGroup(cg) ? " (Đủ bộ ✓)" : " (Chưa đủ bộ)"), infoX, my + 276, fSmall);
 
                 if (prop.getHouseLevel() < 5 && !prop.canUpgrade(activeP)) {
                     String reason = DemoState.getUpgradeBlockReason(activeP, prop);
@@ -3136,7 +3311,7 @@ public class GameUI {
                         g.setColor(new Color(255, 155, 110));
                         List<String> warnLines = CardArtGenerator.wrapText("⚠ " + reason, g.getFontMetrics(), 278);
                         for (int wi = 0; wi < Math.min(2, warnLines.size()); wi++) {
-                            g.drawString(warnLines.get(wi), infoX, my + 302 + wi * 16);
+                            drawSmartString(g, warnLines.get(wi), infoX, my + 302 + wi * 16, fTiny);
                         }
                     }
                 }
@@ -3320,9 +3495,8 @@ public class GameUI {
             drawOutlinedText(g, heading, sx + 16, sy + 32, fTitle, accent, Color.BLACK);
 
             int y = sy + 64;
-            g.setFont(fSmall);
             g.setColor(new Color(195, 220, 245));
-            g.drawString("Số dư hiện tại: $" + balanceBefore + "  ➔  Sau giao dịch: $" + balanceAfter, sx + 16, y);
+            drawSmartString(g, "Số dư hiện tại: $" + balanceBefore + "  ➔  Sau giao dịch: $" + balanceAfter, sx + 16, y, fSmall);
             y += 28;
 
             if (cash == 0 && jailCards == 0 && props.isEmpty()) {
@@ -3416,9 +3590,8 @@ public class GameUI {
                 String sub = !tradable ? "[Khóa] Nhóm màu đang có nhà"
                         : (chosen ? "✓ ĐÃ CHỌN ($" + asset.getPrice() + ")"
                                 : (asset.isMortgaged() ? "[Thế chấp] $" + asset.getPrice() : "Giá $" + asset.getPrice()));
-                g.setFont(fTiny);
                 g.setColor(chosen ? new Color(135, 245, 165) : (tradable ? Color.LIGHT_GRAY : new Color(235, 125, 125)));
-                g.drawString(sub, ax + 20, ay + 39);
+                drawSmartString(g, sub, ax + 20, ay + 39, fTiny);
             }
 
             if (totalPages > 1) {
@@ -3455,7 +3628,7 @@ public class GameUI {
             if (sqCard != null) {
                 g.setColor(new Color(0, 0, 0, 120));
                 g.fillRoundRect(mx + 42, my + 92, 202, 318, 12, 12);
-                g.drawImage(sqCard, mx + 36, my + 86, 202, 318, null);
+                drawSharpImage(g, sqCard, mx + 36, my + 86, 202, 318);
                 g.setColor(new Color(220, 195, 110));
                 g.setStroke(new BasicStroke(2.5f));
                 g.drawRoundRect(mx + 36, my + 86, 202, 318, 12, 12);
@@ -3473,7 +3646,7 @@ public class GameUI {
                         : "NÂNG CẤP TỪNG BƯỚC (Hiện tại: Cấp " + prop.getHouseLevel()
                                 + " ➔ Kế tiếp: " + (prop.getHouseLevel() + 1 == 5 ? "Khách Sạn" : "Cấp " + (prop.getHouseLevel() + 1)) + "):";
                 drawOutlinedText(g, headHint,
-                        mx + 252, my + 94, new Font("SansSerif", Font.BOLD, 12), new Color(255, 225, 110), Color.BLACK);
+                        mx + 252, my + 94, uiFont(Font.BOLD, 12), new Color(255, 225, 110), Color.BLACK);
 
                 if (prop.getOwner() == activeP && !prop.canUpgrade(activeP)) {
                     String reason = DemoState.getUpgradeBlockReason(activeP, prop);
@@ -3484,7 +3657,7 @@ public class GameUI {
                         g.setStroke(new BasicStroke(1.4f));
                         g.drawRoundRect(mx + 252, 479, 548, 24, 8, 8);
                         drawCenteredOutlinedText(g, "⚠ " + reason, mx + 254, 479, 544, 24,
-                                new Font("SansSerif", Font.BOLD, 11), Color.WHITE, Color.BLACK);
+                                uiFont(Font.BOLD, 11), Color.WHITE, Color.BLACK);
                     }
                 }
             } else {
@@ -3546,7 +3719,7 @@ public class GameUI {
                 if (level == 0) {
                     BufferedImage landImg = assets.get("square/assets/cap_1_dat_nen.png");
                     if (landImg != null) {
-                        g.drawImage(landImg, x + (w - 44) / 2, y + 32, 44, 44, null);
+                        drawSharpImage(g, landImg, x + (w - 44) / 2, y + 32, 44, 44);
                     }
                 } else if (level <= 4) {
                     BufferedImage houseImg = assets.get("square/assets/house.png");
@@ -3557,13 +3730,13 @@ public class GameUI {
                     int hy = y + 34 + (40 - hSz) / 2;
                     for (int k = 0; k < level; k++) {
                         if (houseImg != null) {
-                            g.drawImage(houseImg, hx + k * (hSz + hGap), hy, hSz, hSz, null);
+                            drawSharpImage(g, houseImg, hx + k * (hSz + hGap), hy, hSz, hSz);
                         }
                     }
                 } else {
                     BufferedImage hotelImg = assets.get("square/assets/hotel.png");
                     if (hotelImg != null) {
-                        g.drawImage(hotelImg, x + (w - 46) / 2, y + 32, 46, 46, null);
+                        drawSharpImage(g, hotelImg, x + (w - 46) / 2, y + 32, 46, 46);
                     }
                 }
 
@@ -3594,7 +3767,7 @@ public class GameUI {
                     g.setColor(new Color(45, 195, 65));
                     g.fillOval(x + w - 26, y + height - 26, 20, 20);
                     drawCenteredOutlinedText(g, "✓", x + w - 26, y + height - 26, 20, 20,
-                            new Font("SansSerif", Font.BOLD, 11), Color.WHITE, Color.BLACK);
+                            uiFont(Font.BOLD, 11), Color.WHITE, Color.BLACK);
                 }
             });
         }
@@ -3623,7 +3796,7 @@ public class GameUI {
                 int iy = my + 72 + (maxH - ih) / 2;
                 g.setColor(new Color(0, 0, 0, 125));
                 g.fillRoundRect(ix + 5, iy + 6, iw, ih, 14, 14);
-                g.drawImage(img, ix, iy, iw, ih, null);
+                drawSharpImage(g, img, ix, iy, iw, ih);
             }
 
             drawCenteredOutlinedText(g, state.eventSubtitle, mx + 24, my + 310, mw - 48, 28, fMed,
@@ -3724,6 +3897,9 @@ public class GameUI {
                 g.setStroke(new BasicStroke(brightBorder ? 2.2f : 1.5f));
                 g.drawRoundRect(x, y, w, height - 4, 16, 16);
                 Font f = (height >= 64) ? fTitle : (height >= 44 ? fMed : fSmall);
+                while (f.getSize() > 12 && measureSmartWidth(g, f, text) > w - 18) {
+                    f = uiFont(f.getStyle(), f.getSize() - 1);
+                }
                 drawCenteredOutlinedText(g, text, x, y, w, height - 4, f, Color.WHITE, Color.BLACK);
             });
         }
@@ -3739,21 +3915,29 @@ public class GameUI {
         private void drawOutlinedText(Graphics2D g, String text, int x, int y, Font font, Color fill, Color stroke) {
             if (text == null) return;
             g.setFont(font);
-            g.setColor(stroke);
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dy = -1; dy <= 1; dy++) {
-                    if (dx != 0 || dy != 0) g.drawString(text, x + dx, y + dy);
-                }
+            if (font.getSize() < 22) {
+                Color shadow = new Color(stroke.getRed(), stroke.getGreen(), stroke.getBlue(), 200);
+                g.setColor(shadow);
+                drawSmartString(g, text, x + 1, y + 1, font);
+                drawSmartString(g, text, x, y + 1, font);
+            } else {
+                g.setColor(stroke);
+                drawSmartString(g, text, x - 1, y, font);
+                drawSmartString(g, text, x + 1, y, font);
+                drawSmartString(g, text, x, y - 1, font);
+                drawSmartString(g, text, x, y + 1, font);
+                g.setColor(new Color(0, 0, 0, 150));
+                drawSmartString(g, text, x + 1, y + 2, font);
             }
             g.setColor(fill);
-            g.drawString(text, x, y);
+            drawSmartString(g, text, x, y, font);
         }
 
         private void drawCenteredOutlinedText(Graphics2D g, String text, int x, int y, int w, int h, Font font, Color fill, Color stroke) {
             if (text == null) return;
             g.setFont(font);
             FontMetrics fm = g.getFontMetrics();
-            int tx = x + (w - fm.stringWidth(text)) / 2;
+            int tx = x + (w - measureSmartWidth(g, font, text)) / 2;
             int ty = y + (h - fm.getHeight()) / 2 + fm.getAscent();
             drawOutlinedText(g, text, tx, ty, font, fill, stroke);
         }
@@ -3802,7 +3986,9 @@ public class GameUI {
             Graphics2D g = img.createGraphics();
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
             g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            g.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
             return g;
         }
 
@@ -3828,7 +4014,7 @@ public class GameUI {
             g.setStroke(new BasicStroke(2.2f));
             g.drawRoundRect(20, 342, CARD_W - 40, 108, 14, 14);
 
-            Font descFont = new Font("SansSerif", Font.BOLD, 13);
+            Font descFont = uiFont(Font.BOLD, 13);
             g.setFont(descFont);
             FontMetrics fm = g.getFontMetrics();
             List<String> lines = wrapText(card.getDescription(), fm, CARD_W - 64);
@@ -3845,7 +4031,7 @@ public class GameUI {
             // Footer badge
             String footer = card.isKeptByPlayer() ? "GIỮ THẺ ĐẾN KHI CẦN" : "CỜ TỶ PHÚ VIỆT NAM";
             Color footCol = card.isKeptByPlayer() ? new Color(36, 135, 68) : new Color(92, 108, 96);
-            Font footFont = new Font("SansSerif", Font.BOLD, 11);
+            Font footFont = uiFont(Font.BOLD, 11);
             g.setFont(footFont);
             FontMetrics ffm = g.getFontMetrics();
             g.setColor(footCol);
@@ -3903,7 +4089,7 @@ public class GameUI {
             String headerSub = isChance ? "CHANCE" : "COMMUNITY CHEST";
             Color headFg = isChance ? Color.WHITE : INK;
 
-            Font fMain = new Font("SansSerif", Font.BOLD, 28);
+            Font fMain = uiFont(Font.BOLD, 28);
             g.setFont(fMain);
             FontMetrics fmMain = g.getFontMetrics();
             int hx = (CARD_W - fmMain.stringWidth(headerMain)) / 2;
@@ -3914,7 +4100,7 @@ public class GameUI {
             g.setColor(headFg);
             g.drawString(headerMain, hx, 41);
 
-            Font fSub = new Font("SansSerif", Font.BOLD, 12);
+            Font fSub = uiFont(Font.BOLD, 12);
             g.setFont(fSub);
             FontMetrics fmSub = g.getFontMetrics();
             g.setColor(isChance ? new Color(255, 238, 215) : new Color(65, 50, 12));
@@ -3923,7 +4109,7 @@ public class GameUI {
             if (code != null && !code.isEmpty()) {
                 g.setColor(isChance ? new Color(150, 58, 8, 200) : new Color(145, 102, 8, 200));
                 g.fillRoundRect(CARD_W - 72, 14, 54, 22, 10, 10);
-                g.setFont(new Font("SansSerif", Font.BOLD, 11));
+                g.setFont(uiFont(Font.BOLD, 11));
                 FontMetrics cfm = g.getFontMetrics();
                 g.setColor(Color.WHITE);
                 g.drawString(code, CARD_W - 72 + (54 - cfm.stringWidth(code)) / 2, 29);
@@ -3932,11 +4118,11 @@ public class GameUI {
             // Tiêu đề thẻ tự co chữ cho vừa chiều ngang
             String titleUpper = (title != null ? title : "").toUpperCase();
             int fontSize = 18;
-            Font tf = new Font("SansSerif", Font.BOLD, fontSize);
+            Font tf = uiFont(Font.BOLD, fontSize);
             g.setFont(tf);
             while (g.getFontMetrics().stringWidth(titleUpper) > CARD_W - 36 && fontSize > 13) {
                 fontSize--;
-                tf = new Font("SansSerif", Font.BOLD, fontSize);
+                tf = uiFont(Font.BOLD, fontSize);
                 g.setFont(tf);
             }
             FontMetrics tfm = g.getFontMetrics();
@@ -4000,7 +4186,7 @@ public class GameUI {
         }
 
         private static void drawAmountTag(Graphics2D g, int cx, int y, String text, Color bg) {
-            Font f = new Font("SansSerif", Font.BOLD, 14);
+            Font f = uiFont(Font.BOLD, 14);
             g.setFont(f);
             FontMetrics fm = g.getFontMetrics();
             int bw = Math.max(120, fm.stringWidth(text) + 32);
@@ -4018,7 +4204,7 @@ public class GameUI {
         private static void drawChanceQuestionMark(Graphics2D g, int cx, int cy) {
             g.setColor(new Color(245, 130, 35, 45));
             g.fillOval(cx - 64, cy - 64, 128, 128);
-            Font f = new Font("SansSerif", Font.BOLD, 108);
+            Font f = uiFont(Font.BOLD, 108);
             g.setFont(f);
             FontMetrics fm = g.getFontMetrics();
             g.setColor(INK);
@@ -4059,7 +4245,7 @@ public class GameUI {
             g.setStroke(new BasicStroke(3f));
             g.drawPolygon(arrow);
 
-            Font fg = new Font("SansSerif", Font.BOLD, 24);
+            Font fg = uiFont(Font.BOLD, 24);
             g.setFont(fg);
             g.setColor(Color.WHITE);
             g.drawString("GO", cx - 44, cy - 1);
@@ -4080,12 +4266,12 @@ public class GameUI {
             g.drawRoundRect(x, y, w, h, 10, 10);
             g.drawLine(x, y + 30, x + w, y + 30);
 
-            g.setFont(new Font("SansSerif", Font.BOLD, 12));
+            g.setFont(uiFont(Font.BOLD, 12));
             FontMetrics fm = g.getFontMetrics();
             g.setColor(Color.WHITE);
             g.drawString(code, x + (w - fm.stringWidth(code)) / 2, y + 20);
 
-            g.setFont(new Font("SansSerif", Font.BOLD, 13));
+            g.setFont(uiFont(Font.BOLD, 13));
             fm = g.getFontMetrics();
             g.setColor(INK);
             g.drawString(name, x + (w - fm.stringWidth(name)) / 2, y + 66);
@@ -4173,7 +4359,7 @@ public class GameUI {
                 g.setColor(INK);
                 g.setStroke(new BasicStroke(2.6f));
                 g.drawRoundRect(rx, ry, 56, 40, 8, 8);
-                g.setFont(new Font("SansSerif", Font.BOLD, 14));
+                g.setFont(uiFont(Font.BOLD, 14));
                 String step = "-" + (3 - i);
                 FontMetrics fm = g.getFontMetrics();
                 g.drawString(step, rx + (56 - fm.stringWidth(step)) / 2, ry + 26);
@@ -4268,7 +4454,7 @@ public class GameUI {
             g.drawPolygon(ped);
             g.drawRect(cx - 72, cy - 34, 144, 58);
             g.setColor(new Color(45, 128, 72));
-            g.setFont(new Font("SansSerif", Font.BOLD, 24));
+            g.setFont(uiFont(Font.BOLD, 24));
             g.drawString("$", cx - 7, cy + 4);
             drawAmountTag(g, cx, cy + 44, label, tagCol);
         }
@@ -4281,7 +4467,7 @@ public class GameUI {
                 g.setColor(INK);
                 g.setStroke(new BasicStroke(2.6f));
                 g.drawOval(dx - 24, cy - 34 - i * 8, 48, 48);
-                g.setFont(new Font("SansSerif", Font.BOLD, 22));
+                g.setFont(uiFont(Font.BOLD, 22));
                 g.drawString("$", dx - 6, cy - 2 - i * 8);
             }
             drawAmountTag(g, cx, cy + 44, label, new Color(42, 168, 86));
@@ -4347,8 +4533,7 @@ public class GameUI {
             g.setColor(new Color(45, 165, 88));
             g.fillOval(cx - 20, cy - 32, 40, 40);
             g.setColor(Color.WHITE);
-            g.setFont(new Font("SansSerif", Font.BOLD, 20));
-            g.drawString("✓", cx - 7, cy - 5);
+            drawSmartString(g, "✓", cx - 7, cy - 5, uiFont(Font.BOLD, 20));
             drawAmountTag(g, cx, cy + 44, label, tagCol);
         }
 
@@ -4377,7 +4562,7 @@ public class GameUI {
             g.setColor(INK);
             g.drawPolygon(shield);
             g.setColor(Color.WHITE);
-            g.setFont(new Font("SansSerif", Font.BOLD, 30));
+            g.setFont(uiFont(Font.BOLD, 30));
             g.drawString("$", cx - 9, cy - 6);
             drawAmountTag(g, cx, cy + 44, label, new Color(42, 168, 86));
         }
@@ -4410,7 +4595,7 @@ public class GameUI {
             g.fillRoundRect(cx - 32, cy + 12, 64, 14, 6, 6);
             g.setColor(INK);
             g.drawRoundRect(cx - 38, cy - 58, 76, 52, 18, 18);
-            g.setFont(new Font("SansSerif", Font.BOLD, 22));
+            g.setFont(uiFont(Font.BOLD, 22));
             g.drawString("#2", cx - 13, cy - 24);
             drawAmountTag(g, cx, cy + 44, "+$10 GIẢI NHÌ", new Color(42, 168, 86));
         }
