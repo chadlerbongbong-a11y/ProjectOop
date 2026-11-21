@@ -6,12 +6,15 @@ Tài liệu này đặc tả chi tiết kiến trúc hướng đối tượng (O
 
 ## 1. Tổng Quan Kiến Trúc (High-Level Architecture)
 
-Hệ thống được thiết kế theo nguyên tắc phân tách trách nhiệm cao: **Logic nghiệp vụ lõi (Core Engine) độc lập hoàn toàn với I/O và giao diện (UI)**. Bàn cờ hoạt động như một cỗ máy trạng thái (State Machine) được điều phối thông qua các thực thể hướng đối tượng.
+Hệ thống được thiết kế theo nguyên tắc phân tách trách nhiệm cao: **Logic nghiệp vụ lõi (Core Engine / Domain) độc lập hoàn toàn với I/O và giao diện (UI)**. Bàn cờ hoạt động như một cỗ máy trạng thái được điều phối thông qua các thực thể hướng đối tượng, hỗ trợ đồng thời **hai tầng điều phối/giao diện** cùng dùng chung một Core Engine:
+- **Console (`ProjectOop.GameController`)**: Vòng lặp trò chơi tương tác qua dòng lệnh.
+- **Java Swing 60 FPS (`ProjectOop.ui.GameUI`)**: Giao diện đồ họa đầy đủ (chọn người chơi, tung xúc xắc phân lượt, bàn cờ hoạt họa, modal mua đất/sự kiện/quản lý tài sản/giao dịch).
 
 ```mermaid
 graph TD
-    subgraph Controller ["Điều Phối Trung Tâm"]
-        GC["GameController<br/>(Main Loop & Input Handling)"]
+    subgraph Presentation ["Tầng Điều Phối & Giao Diện"]
+        GC["GameController<br/>(Console Game Loop & Menu)"]
+        UI["ui.GameUI<br/>(Java Swing 60 FPS GUI)"]
     end
 
     subgraph CoreDomain ["Thực Thể Nghiệp Vụ Cốt Lõi"]
@@ -33,23 +36,42 @@ graph TD
         CE["CardEffect<br/>(Functional Interface)"]
     end
 
+    subgraph Trading ["Hệ Thống Giao Dịch (Package trade)"]
+        TO["TradeOffer<br/>(Gói đề nghị trao đổi)"]
+        TV["TradeValidator<br/>(Kiểm tra luật Monopoly)"]
+        TE["TradeExecutor<br/>(Hoán đổi nguyên tử)"]
+    end
+
     GC -->|Điều khiển lượt đi| PL
     GC -->|Yêu cầu tung xúc xắc| DC
-    GC -->|Truy vấn ô & cập nhật vị trí| BD
-    
+    GC -->|Truy vấn ô & bộ bài| BD
+    GC -->|Điều phối giao dịch| TV
+    GC -->|Thực thi giao dịch| TE
+
+    UI -->|Vận hành trực tiếp| PL
+    UI -->|Yêu cầu tung xúc xắc| DC
+    UI -->|Truy vấn ô & bộ bài| BD
+    UI -->|Xác thực & hoán đổi| TV
+    UI -->|Thực thi giao dịch| TE
+
     PL -->|Sở hữu danh sách| AS
     BD -->|Chứa 40 ô| SQ
     BD -->|Quản lý 2 bộ bài| CD
-    
+
     AS -.->|Kế thừa| SQ
     CS -.->|Kế thừa| SQ
     SS -.->|Kế thừa| SQ
-    
+
     CS -->|Tham chiếu bộ bài| CD
     CD -->|Chứa danh sách| CR
     CR -->|Thực thi hiệu ứng| CE
     CE -->|Tác động lên| PL
     CE -->|Tác động lên| BD
+
+    TO -->|Chứa thông tin| PL
+    TO -->|Chứa tài sản| AS
+    TV ..>|Kiểm tra| TO
+    TE ..>|Hoán đổi trên| TO
 ```
 
 ---
@@ -80,10 +102,38 @@ classDiagram
         +applyEffect(Player p) void
         +canBuy(Player p) boolean
         +buyAsset(Player p) boolean
-        +mortgage() boolean
-        +unmortgage() boolean
         +getMortgageValue() int
         +getUnmortgageCost() int
+        +canMortgage() boolean
+        +canMortgage(Player p) boolean
+        +mortgage() boolean
+        +mortgage(Player p) boolean
+        +canUnmortgage() boolean
+        +canUnmortgage(Player p) boolean
+        +unmortgage() boolean
+        +unmortgage(Player p) boolean
+        +getOwner() Player
+        +setOwner(Player owner) void
+        +getPrice() int
+        +isMortgaged() boolean
+        +setMortgaged(boolean mortgaged) void
+    }
+
+    class ColorGroup {
+        <<enumeration>>
+        BROWN
+        LIGHT_BLUE
+        PINK
+        ORANGE
+        RED
+        YELLOW
+        GREEN
+        DARK_BLUE
+        -String displayName
+        -int totalProperties
+        +getDisplayName() String
+        +getTotalProperties() int
+        +getPropertyCount() int
     }
 
     class PropertySquare {
@@ -92,9 +142,15 @@ classDiagram
         -int houseCost
         -ColorGroup colorGroup
         +calculateRent(Player visitor) int
+        +canMortgage() boolean
         +canUpgrade(Player p) boolean
-        +upgrade() boolean
-        +sellHouse() boolean
+        +upgrade(Player p) boolean
+        +getBaseRent() int
+        +getHouseLevel() int
+        +setHouseLevel(int houseLevel) void
+        +getHouseCost() int
+        +getColorGroup() ColorGroup
+        +setColorGroup(ColorGroup colorGroup) void
     }
 
     class RailroadSquare {
@@ -162,10 +218,10 @@ classDiagram
 ```
 
 ### Điểm nhấn thiết kế (Design Highlights)
-- **Template Method Pattern**: Trong `AssetSquare.applyEffect(Player p)`, khung kiểm tra logic thế chấp và chủ sở hữu được định nghĩa sẵn, việc tính tiền cụ thể được ủy quyền cho phương thức trừu tượng `calculateRent(Player visitor)` của từng lớp con:
-  - `PropertySquare`: Nhân giá theo cấp nhà (0 đến 5) và nhân đôi nếu sở hữu trọn bộ màu `ColorGroup`.
+- **Template Method Pattern**: Trong `AssetSquare.applyEffect(Player p)`, khung xử lý kiểm tra chủ sở hữu và thực hiện thu/chuyển tiền thuê được định nghĩa sẵn (khi thiếu tiền mặt sẽ chuyển tạm toàn bộ số dư còn lại để tầng điều phối xử lý nợ/thế chấp/phá sản), còn việc tính tiền thuê cụ thể được ủy quyền cho phương thức trừu tượng `calculateRent(Player visitor)` của từng lớp con (đều trả về `0` nếu `isMortgaged()`):
+  - `PropertySquare`: Nhân giá theo cấp nhà (`RENT_MULTIPLIERS = {1, 5, 15, 36, 44, 52}`, cấp `0` đến `5`) và nhân đôi `baseRent * 2` nếu sở hữu trọn bộ màu `ColorGroup` khi chưa xây nhà. *(Ghi chú lộ trình: hàm bán nhà `sellHouse()` dự kiến bổ sung ở giai đoạn mở rộng).*
   - `RailroadSquare`: Tính lũy tiến theo số ga sở hữu (1 ga $25, 2 ga $50, 3 ga $100, 4 ga $200).
-  - `UtilitySquare`: Nhân hệ số 4x hoặc 10x với điểm đổ xúc xắc `p.getLastDiceRoll()`.
+  - `UtilitySquare`: Nhân hệ số `4x` (1 tiện ích) hoặc `10x` (2 tiện ích) với điểm đổ xúc xắc `visitor.getLastDiceRoll()`.
 
 ---
 
@@ -217,6 +273,12 @@ classDiagram
         +returnCard(Card card) void
         +shuffle() void
         +reset() void
+        +getType() CardType
+        +getRemainingCount() int
+        +getTotalInitialCount() int
+        +getInitialCards() List~Card~
+        +findNearestSquare(int currentPos, int[] candidatePositions)$ int
+        +calculateRepairCost(Player player, int houseCost, int hotelCost)$ int
         +createChanceDeck()$ CardDeck
         +createCommunityChestDeck()$ CardDeck
     }
@@ -229,11 +291,11 @@ classDiagram
 ```
 
 ### Cơ chế hoạt động của Thẻ Bài
-1. **Khởi tạo bằng Factory Method**: `CardDeck.createChanceDeck()` và `CardDeck.createCommunityChestDeck()` đóng gói sẵn toàn bộ 32 thẻ bài chuẩn Monopoly với các biểu thức Lambda tương ứng.
+1. **Khởi tạo bằng Factory Method**: `CardDeck.createChanceDeck()` và `CardDeck.createCommunityChestDeck()` đóng gói sẵn toàn bộ 32 thẻ bài chuẩn Monopoly (ánh xạ trên bản đồ Việt Nam) với các biểu thức Lambda `CardEffect` tương ứng.
 2. **Chu kỳ tuần hoàn (Deck Cycle)**:
    - Bài được rút ở đỉnh (`pollFirst()`).
    - Sau khi thực thi xong, nếu thẻ không phải là thẻ giữ lại (`isKeptByPlayer() == false`), thẻ sẽ được tự động hoàn trả vào đáy xấp bài (`addLast()`).
-   - Thẻ *Ra tù miễn phí* được chuyển quyền giữ vào túi của người chơi (`outOfJailFreeTickets++`).
+   - Thẻ *Ra tù miễn phí* (`CH_11`, `CC_05`) được chuyển quyền giữ vào túi của người chơi qua `player.addOutOfJailTicket()` (`outOfJailFreeTickets++`).
 
 ---
 
@@ -242,6 +304,10 @@ classDiagram
 ```mermaid
 classDiagram
     class Player {
+        +int PASS_GO_REWARD$
+        +int JAIL_POSITION$
+        +int MAX_CONSECUTIVE_DOUBLES$
+        +int DEFAULT_STARTING_BALANCE$
         -String name
         -int balance
         -int position
@@ -261,8 +327,15 @@ classDiagram
         +addMoney(int amount) void
         +deductMoney(int amount) boolean
         +addAsset(AssetSquare asset) void
+        +removeAsset(AssetSquare asset) boolean
         +hasFullColorGroup(ColorGroup group) boolean
+        +hasHousesInColorGroup(ColorGroup group) boolean
         +getOwnedPropertiesByColorGroup(ColorGroup group) List~PropertySquare~
+        +getMortgagedAssets() List~AssetSquare~
+        +getOutOfJailTicket() int
+        +addOutOfJailTicket() void
+        +useOutOfJailTicket() boolean
+        +getNetWorth() int
     }
 
     class Board {
@@ -271,9 +344,11 @@ classDiagram
         -CardDeck communityChestDeck
         -initializeBoard() void
         +getSquare(int position) Square
+        +getSquares() Square[]
         +getChanceDeck() CardDeck
         +getCommunityChestDeck() CardDeck
-        +movePlayer(Player player, int steps) Square
+        +getPropertiesByColorGroup(ColorGroup colorGroup) List~PropertySquare~
+        +hasColorGroup(Player player, ColorGroup colorGroup) boolean
     }
 
     class Dice {
@@ -285,16 +360,92 @@ classDiagram
         +isDouble() boolean
         +isSpeeding() boolean
         +getTotal() int
+        +getDie1() int
+        +getDie2() int
+        +getConsecutiveDoubles() int
+        +resetConsecutiveDoubles() void
+        +setConsecutiveDoubles(int consecutiveDoubles) void
+        +setDice(int die1, int die2) void
     }
 
     Board --> "40" Square : Chứa các ô
+    Board --> "2" CardDeck : Quản lý Cơ hội & Khí vận
     Player --> "*" AssetSquare : Nắm giữ tài sản
     Player ..> Dice : Nhận kết quả xúc xắc
 ```
 
 ---
 
-## 5. Luồng Thực Thi Một Lượt Chơi (Turn Sequence Diagram)
+## 5. Hệ Thống Giao Dịch - Package `trade`
+
+Toàn bộ nghiệp vụ thương lượng & trao đổi tài sản giữa hai người chơi được tách riêng thành package `ProjectOop.trade`, giúp cả Console (`GameController`) lẫn Swing UI (`GameUI`) tái sử dụng chung một cơ chế kiểm tra luật và hoán đổi dữ liệu nguyên tử (Atomic Transaction).
+
+```mermaid
+classDiagram
+    class TradeOffer {
+        -Player sender
+        -Player receiver
+        -int offeredCash
+        -List~AssetSquare~ offeredProperties
+        -int offeredJailCards
+        -int requestedCash
+        -List~AssetSquare~ requestedProperties
+        -int requestedJailCards
+        +getSender() Player
+        +getReceiver() Player
+        +getOfferedCash() int
+        +getOfferedProperties() List~AssetSquare~
+        +getOfferedJailCards() int
+        +getRequestedCash() int
+        +getRequestedProperties() List~AssetSquare~
+        +getRequestedJailCards() int
+        +isEmpty() boolean
+    }
+
+    class TradeValidator {
+        <<utility>>
+        +validate(TradeOffer offer)$ TradeValidationResult
+        +isAssetTradable(Player owner, AssetSquare asset)$ boolean
+        -checkPropertiesTradable(Player owner, List~AssetSquare~ properties)$ String
+    }
+
+    class TradeValidationResult {
+        -boolean valid
+        -String errorMessage
+        +isValid() boolean
+        +getErrorMessage() String
+        +success()$ TradeValidationResult
+        +fail(String errorMessage)$ TradeValidationResult
+    }
+
+    class TradeExecutor {
+        <<utility>>
+        +executeTrade(TradeOffer offer)$ boolean
+    }
+
+    TradeValidator ..> TradeOffer : Kiểm tra hợp lệ
+    TradeValidator ..> TradeValidationResult : Trả về kết quả
+    TradeValidator ..> Player : Kiểm tra hasHousesInColorGroup()
+    TradeExecutor ..> TradeOffer : Thực thi hoán đổi
+    TradeExecutor ..> Player : Chuyển tiền & Thẻ ra tù
+    TradeExecutor ..> AssetSquare : Chuyển chủ sở hữu (giữ nguyên thế chấp)
+```
+
+---
+
+## 6. Tầng Điều Phối & Giao Diện - `GameController` và Package `ui`
+
+1. **`ProjectOop.GameController` (Console Engine):**
+   - Điều phối vòng lặp game `startGame()`, rẽ nhánh lượt đi bình thường (`handleNormalTurn`) và lượt trong tù (`handleJailTurn`), xử lý tương tác ô cờ (`applySquareEffect`), giải quyết thiếu nợ/phá sản (`resolveDebtShortage`, `declareBankruptcy`), cùng menu hành động chủ động cuối lượt (`handleActiveActionsMenu`: nâng cấp nhà, thế chấp/chuộc đất, thương lượng giao dịch).
+2. **`ProjectOop.ui.GameUI` (Java Swing 60 FPS):**
+   - Kết nối trực tiếp với Core Domain (`Board`, `Dice`, `Player`, `Square`, `CardDeck`, `trade.*`) qua mô hình máy trạng thái:
+     - `Phase`: `SELECT_PLAYERS`, `ROLL_TURN_ORDER`, `BOARD_PLAY`.
+     - `BoardSubState`: `WAIT_ROLL`, `ROLLING_DICE`, `SCORE_SPLASH`, `HOPPING`, `MODAL_BUY_PROPERTY`, `MODAL_EVENT`, `WAIT_END_TURN`, `MODAL_MANAGE_MY_ASSETS`, `MODAL_VIEW_ALL_ASSETS`, `MODAL_TRADE`, `MODAL_GAME_OVER`.
+   - Tích hợp `AssetCache` để tải và cache tài nguyên đồ họa từ các thư mục `assets/`, `CardArtGenerator` để sinh ảnh 32 lá bài, cùng luồng `resolveDebtShortageUI` đồng bộ với quy chuẩn phá sản của `GameController`.
+
+---
+
+## 7. Luồng Thực Thi Một Lượt Chơi (Turn Sequence Diagram)
 
 Sơ đồ trình bày tương tác giữa các đối tượng khi một người chơi thực hiện lượt đi:
 
@@ -302,7 +453,7 @@ Sơ đồ trình bày tương tác giữa các đối tượng khi một ngườ
 sequenceDiagram
     autonumber
     actor PlayerActor as "Player (Người chơi)"
-    participant GC as GameController
+    participant GC as "GameController / GameUI"
     participant DC as Dice
     participant PL as Player Instance
     participant BD as Board
@@ -311,31 +462,41 @@ sequenceDiagram
     PlayerActor->>GC: Thực hiện lượt đi
     GC->>DC: roll()
     DC-->>GC: die1, die2, total, isDouble()
-    
+
     GC->>PL: handleDiceRoll(dice)
     alt Đổ đôi 3 lần liên tiếp (Speeding)
         PL->>PL: sendToJail()
         Note over PL: Dịch chuyển tới ô 10, kết thúc lượt!
     else Lượt đi hợp lệ
-        GC->>BD: movePlayer(player, totalRoll)
-        BD->>PL: move(totalRoll)
-        opt Đi qua hoặc dừng tại ô GO (pos >= 40)
+        GC->>PL: move(totalRoll)
+        opt Đi qua hoặc dừng tại ô GO (newPos >= 40)
             PL->>PL: passGo() (+200$)
         end
+        GC->>BD: getSquare(player.getPosition())
         BD-->>GC: currentSquare (Vị trí mới)
 
-        GC->>SQ: applyEffect(player)
         alt Rơi vào AssetSquare (Đất của người khác)
+            GC->>SQ: applyEffect(player)
             SQ->>SQ: calculateRent(visitor)
-            SQ->>PL: deductMoney(rent)
-            SQ->>PL: owner.addMoney(rent)
+            SQ->>PL: deductMoney(rent) & owner.addMoney(rent)
+            opt Thiếu tiền mặt
+                GC->>GC: resolveDebtShortage(player, shortage, owner)
+            end
         else Rơi vào CardSquare (Cơ hội / Khí vận)
-            SQ->>SQ: deck.drawCard()
-            SQ->>SQ: card.applyEffect(player, allPlayers, board)
+            GC->>SQ: applyEffect(player, activePlayers, board)
+            SQ->>SQ: deck.drawCard() → card.applyEffect(...)
         else Rơi vào TaxSquare
+            GC->>SQ: applyEffect(player)
             SQ->>PL: deductMoney(taxAmount)
-        else Rơi vào GoToJail (ô 30)
-            SQ->>PL: sendToJail()
+            opt Thiếu tiền mặt
+                GC->>GC: resolveDebtShortage(player, shortage, null)
+            end
+        else Rơi vào GoToJail (ô 30) / GO / FreeParking
+            GC->>SQ: applyEffect(player)
+        end
+
+        opt Chưa phá sản & không ở tù (Cuối lượt)
+            GC->>PlayerActor: Hành động chủ động (Nâng cấp nhà / Thế chấp-Chuộc / Trade)
         end
     end
     GC-->>PlayerActor: Cập nhật giao diện & Kết quả lượt
@@ -343,21 +504,21 @@ sequenceDiagram
 
 ---
 
-## 6. Tổng Kết Các Nguyên Lý Hướng Đối Tượng (OOP Principles) Đã Áp Dụng
+## 8. Tổng Kết Các Nguyên Lý Hướng Đối Tượng (OOP Principles) Đã Áp Dụng
 
 1. **Encapsulation (Tính Đóng Gói):**
    - Trạng thái nội tại của người chơi (`balance`, `inJail`, `consecutiveDoubles`) và ô đất (`price`, `isMortgaged`, `houseLevel`) được bảo vệ bằng access modifier `private/protected`.
-   - Các hành vi biến đổi tài sản bắt buộc phải qua các phương thức nghiệp vụ hợp lệ (`deductMoney`, `addMoney`, `mortgage`, `upgrade`).
+   - Các hành vi biến đổi tài sản bắt buộc phải qua các phương thức nghiệp vụ hợp lệ (`deductMoney`, `addMoney`, `mortgage`, `upgrade`, `TradeExecutor.executeTrade`).
 
 2. **Inheritance (Tính Kế Thừa):**
    - Phân cấp cây kế thừa chặt chẽ từ `Square` -> `AssetSquare` -> `PropertySquare` / `RailroadSquare` / `UtilitySquare`.
-   - `Card` -> `ActionCard`.
+   - `Card` -> `ActionCard` và `CardSquare` -> `ChanceSquare`.
 
 3. **Polymorphism (Tính Đa Hình):**
-   - Bàn cờ chỉ cần lưu một mảng `Square[] squares`. Khi người chơi dừng chân ở bất kỳ ô nào, `Board` chỉ cần gọi `square.applyEffect(player)`. Java Runtime tự động kích hoạt hành vi chính xác của loại ô đó mà không cần dùng `if-else` hay `switch-case` theo loại ô.
+   - Bàn cờ chỉ cần lưu một mảng `Square[] squares`. Khi người chơi dừng chân ở bất kỳ ô nào, hệ thống có thể xử lý đồng nhất qua `Square` và `square.applyEffect(player)` (cũng như `calculateRent(visitor)` trên các lớp con `AssetSquare`). Java Runtime tự động kích hoạt hành vi chính xác của loại ô tương ứng mà không cần `switch-case` thủ công để tính tiền thuê.
 
 4. **Abstraction (Tính Trừu Tượng):**
    - Tách rời giao diện trừu tượng (`Square`, `AssetSquare`, `Card`, `CardEffect`) khỏi các triển khai chi tiết, giúp code dễ mở rộng thêm các ô sự kiện mới hoặc thẻ bài mới mà không làm ảnh hưởng hệ thống cũ.
 
 5. **Single Responsibility Principle (SRP):**
-   - Mỗi package chỉ giải quyết đúng một phạm vi domain (`dice` chỉ lo ngẫu nhiên và luật đổ đôi, `square` chỉ chứa luật ô đất, `card` quản lý xấp bài, `player` lưu trữ trạng thái người chơi). Tuyệt đối không để lẫn mã giao diện (UI / Console Scanner) vào logic nghiệp vụ.
+   - Mỗi package giải quyết đúng một phạm vi domain: `dice` chỉ lo ngẫu nhiên và luật đổ đôi, `square` chứa luật ô cờ, `card` quản lý bộ bài và hiệu ứng, `player` lưu trữ trạng thái người chơi, `board` quản lý bố cục 40 ô, `trade` phụ trách xác thực và thực thi giao dịch, còn `GameController` và `ui` đảm nhiệm điều phối/hiển thị. Tuyệt đối không để lẫn mã giao diện (Console `Scanner` hay Swing UI) vào các lớp Domain.

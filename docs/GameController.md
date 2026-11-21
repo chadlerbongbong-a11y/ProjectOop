@@ -7,10 +7,11 @@
 
 ## 0. Nguyên Tắc Chung
 
-- `GameController` là **lớp duy nhất** được phép chứa I/O (Scanner, System.out) ở giai đoạn Console.
-- Tất cả các class khác (`Player`, `Board`, `Square`, `Card`…) **tuyệt đối không** chứa Scanner hay UI.
+- `GameController` là **lớp điều phối Console duy nhất** được phép chứa I/O (`Scanner`, `System.out`).
+- Ở tầng giao diện đồ họa, `ProjectOop.ui.GameUI` (Java Swing 60 FPS) đóng vai trò tầng trình bày/điều phối UI song song với `GameController` và tái sử dụng trực tiếp toàn bộ các lớp Core Domain.
+- Tất cả các class Core Domain (`Player`, `Board`, `Square`, `Card`, `Dice`, `trade.*`…) **tuyệt đối không** chứa `Scanner` hay UI.
 - `GameController` **không** tự tính tiền thuê, không tự đổ xúc xắc — nó chỉ **điều phối**: gọi đúng hàm, đúng thứ tự, trên đúng đối tượng.
-- `setBankrupt(true)` **chỉ được gọi duy nhất** từ `GameController.declareBankruptcy()`. Các class khác chỉ được đọc `isBankrupt()`.
+- `setBankrupt(true)` **tuyệt đối không** đặt trong Core Domain (`Square`, `TaxSquare`, `Card`…), mà chỉ được gọi ở tầng điều phối (`GameController.declareBankruptcy()` / `GameUI.resolveDebtShortageUI()`). Các class khác chỉ được đọc `isBankrupt()`.
 
 ---
 
@@ -19,19 +20,20 @@
 ```java
 public class GameController {
     // --- Thực thể cốt lõi ---
-    private Board board;              // Bàn cờ 40 ô (đã khởi tạo đầy đủ trong Board())
-    private Dice dice;                // Bộ xúc xắc 2 viên
-    private List<Player> players;     // Danh sách TOÀN BỘ người chơi ban đầu
-    private List<Player> activePlayers; // Danh sách người chơi CHƯA bị loại (dùng trong game loop)
+    private final Board        board;         // Bàn cờ 40 ô (đã khởi tạo đầy đủ trong Board())
+    private final Dice         dice;          // Bộ xúc xắc 2 viên
+    private final List<Player> players;       // Danh sách TOÀN BỘ người chơi ban đầu
+    private final List<Player> activePlayers; // Danh sách người chơi CHƯA bị loại (dùng trong game loop)
+    private final Scanner      scanner;       // Luồng nhập liệu Console
 
     // --- Trạng thái lượt ---
-    private int currentPlayerIndex;   // Chỉ số người đang đến lượt trong activePlayers
-    private boolean gameOver;         // Cờ kết thúc game
+    private int     currentPlayerIndex;       // Chỉ số người đang đến lượt trong activePlayers
+    private boolean gameOver;                 // Cờ kết thúc game
 
     // --- Hằng số ---
     public static final int STARTING_BALANCE = 1500; // Tiền khởi điểm mỗi người chơi
-    public static final int MAX_PLAYERS = 6;
-    public static final int MIN_PLAYERS = 2;
+    public static final int MAX_PLAYERS      = 6;
+    public static final int MIN_PLAYERS      = 2;
 }
 ```
 
@@ -43,10 +45,11 @@ public class GameController {
 
 ```java
 public GameController(List<String> playerNames, boolean randomizeTurnOrder) {
-    this.board = new Board();       // Board tự khởi tạo 40 ô + xáo 2 bộ bài
-    this.dice  = new Dice();
-    this.players = new ArrayList<>();
+    this.board         = new Board();       // Board tự khởi tạo 40 ô + xáo 2 bộ bài
+    this.dice          = new Dice();
+    this.players       = new ArrayList<>();
     this.activePlayers = new ArrayList<>();
+    this.scanner       = new Scanner(System.in);
 
     for (String name : playerNames) {
         Player p = new Player(name, STARTING_BALANCE); // Sử dụng đúng hằng số STARTING_BALANCE
@@ -69,39 +72,50 @@ public GameController(List<String> playerNames) {
 
 > [!NOTE]
 > - `STARTING_BALANCE` được truyền từ `GameController` sang `Player` (Single Source of Truth).
-> - Người làm UI sau này chỉ cần thu thập `List<String> playerNames` từ màn hình Lobby và gọi `new GameController(playerNames, true)`.
-> - `setupGameFromConsole()` cung cấp sẵn menu Console cho phép chọn chơi nhanh hoặc nhập tên & bốc thăm thứ tự.
+> - `GameUI` cũng đọc trực tiếp `GameController.STARTING_BALANCE` khi khởi tạo `Player` sau khi thu thập tên & thứ tự tung xúc xắc.
+> - `setupGameFromConsole()` cung cấp sẵn menu Console cho phép chọn chơi nhanh hoặc nhập 2–6 người chơi & bốc thăm thứ tự.
 
 ---
 
 ## 3. Vòng Lặp Chính (Game Loop — Bước 2.1)
 
-Vòng lặp chính là **vòng `while` chạy cho đến khi chỉ còn 1 người**:
+Vòng lặp chính là **vòng `while` chạy cho đến khi game kết thúc hoặc chỉ còn tối đa 1 người**:
 
 ```
 GAME LOOP
-  └─► while (activePlayers.size() > 1)
-        ├─► Lấy người hiện tại: currentPlayer = activePlayers.get(currentPlayerIndex)
-        ├─► playTurn(currentPlayer)
+  └─► while (!gameOver && activePlayers.size() > 1)
+        ├─► Lấy người hiện tại: current = activePlayers.get(currentPlayerIndex)
+        ├─► playTurn(current)
         ├─► checkWinCondition()
-        └─► nextPlayer()   ← chỉ gọi nếu chưa game over
+        └─► Nếu chưa gameOver:
+              ├─ activePlayers còn chứa current → nextPlayer()
+              └─ current đã bị loại (phá sản) → giữ index (reset về 0 nếu >= size())
 ```
 
-### Pseudocode:
+### Code thực tế:
 
 ```java
 public void startGame() {
-    while (!gameOver) {
+    while (!gameOver && activePlayers.size() > 1) {
         Player current = activePlayers.get(currentPlayerIndex);
         playTurn(current);
         checkWinCondition();
-        if (!gameOver) nextPlayer();
+
+        if (!gameOver) {
+            if (activePlayers.contains(current)) {
+                nextPlayer();
+            } else if (currentPlayerIndex >= activePlayers.size()) {
+                currentPlayerIndex = 0;
+            }
+        }
     }
     announceWinner();
 }
 
 private void nextPlayer() {
-    currentPlayerIndex = (currentPlayerIndex + 1) % activePlayers.size();
+    if (!activePlayers.isEmpty()) {
+        currentPlayerIndex = (currentPlayerIndex + 1) % activePlayers.size();
+    }
 }
 ```
 
@@ -112,13 +126,15 @@ private void nextPlayer() {
 ### Sơ đồ tổng quan:
 
 ```
-playTurn(currentPlayer)
+playTurn(player)
   │
-  ├─[Người đang ở tù?]──YES──► handleJailTurn(player)
-  │                              └─► (xem §4.2)
+  ├─► dice.resetConsecutiveDoubles()
   │
-  └─[Không ở tù]──► handleNormalTurn(player)
-                      └─► (xem §4.1)
+  ├─[Người đang ở tù?]──YES──► handleJailTurn(player)      (xem §4.2)
+  └─[Không ở tù]────────NO───► handleNormalTurn(player)    (xem §4.1)
+  │
+  ├─[!isBankrupt && !isInJail?]──► handleActiveActionsMenu(player)  (Nâng cấp / Thế chấp / Trade)
+  └─[!isBankrupt?]───────────────► printTurnSummary(player)
 ```
 
 ---
@@ -133,40 +149,41 @@ handleNormalTurn(player)
   │     ├─[Speeding — đổ đôi lần 3]──► sendToJail() → KẾT THÚC lượt
   │     └─[Bình thường]──────────────► tiếp tục
   │
-  ├─► board.movePlayer(player, dice.getTotal())   ← di chuyển + kiểm tra GO
-  ├─► Square sq = board.getSquare(player.getPosition())
-  ├─► applySquareEffect(player, sq)              ← xem §5
+  ├─► player.move(dice.getTotal())              ← di chuyển + tự động kiểm tra qua GO (+$200)
+  ├─► Square currentSquare = board.getSquare(player.getPosition())
+  ├─► applySquareEffect(player, currentSquare)  ← xem §5
   │
-  └─[Đổ đôi & chưa vào tù?]──YES──► lặp lại handleNormalTurn (đổ tiếp)
-                              NO ──► kết thúc lượt
+  └─[Đổ đôi & chưa vào tù & chưa phá sản?]──YES──► lặp lại handleNormalTurn (đổ tiếp)
+                                              NO ──► kết thúc phần tung xúc xắc
 ```
 
 > [!IMPORTANT]
-> `board.movePlayer(player, steps)` đã xử lý cả việc gọi `player.passGo()` (+$200) khi vượt qua ô 0. `GameController` không cần tự cộng tiền GO.
+> `player.move(steps)` đã xử lý cả việc gọi `player.passGo()` (+$200) khi vượt qua hoặc dừng tại ô 0. `GameController` không cần tự cộng tiền GO.
 
 ---
 
-### 4.2. Lượt Đi Khi Ở Tù (`handleJailTurn`)
+### 4.2. Lượt Đi Khi Ở Tù (`handleJailTurn` & `tryRollForJail`)
 
 ```
 handleJailTurn(player)
   │
   ├─► Hiển thị menu tùy chọn thoát tù:
-  │     1) Nộp bảo lãnh $50  → JailSquare.payBail(player)
-  │     2) Dùng thẻ ra tù    → JailSquare.useTicketToFree(player)
+  │     1) Nộp bảo lãnh $50  → jailSquare.payBail(player)
+  │     2) Dùng thẻ ra tù    → jailSquare.useTicketToFree(player) (+ hoàn thẻ về đáy bộ bài)
   │     3) Thử đổ đôi (mặc định nếu không chọn 1 hoặc 2)
   │
-  ├─[Chọn 1 — payBail]──────► Thoát tù → handleNormalTurn (đổ bình thường)
+  ├─[Chọn 1 — payBail]──────► Thoát tù → handleNormalTurn(player)
   │
-  ├─[Chọn 2 — useTicket]────► Thoát tù → handleNormalTurn (đổ bình thường)
+  ├─[Chọn 2 — useTicket]────► Thoát tù → handleNormalTurn(player)
   │
-  └─[Chọn 3 — Thử đổ đôi]
+  └─[Chọn 3 — tryRollForJail]
        ├─► dice.roll()
        ├─► player.turnsInJail++
-       ├─[Đổ đôi?]──YES──► player.releaseFromJail() → di chuyển (KHÔNG đổ thêm lượt)
+       ├─[Đổ đôi?]──YES──► player.releaseFromJail() → di chuyển & applySquareEffect (KHÔNG đổ thêm lượt)
        │
        └─[Không đôi]
-             ├─[turnsInJail >= 3]──► Bắt buộc trả $50 → thoát tù → di chuyển theo điểm vừa đổ
+             ├─[turnsInJail >= 3]──► Bắt buộc trả $50 (nếu thiếu gọi resolveDebtShortage)
+             │                        → nếu chưa phá sản: releaseFromJail() → di chuyển & applySquareEffect
              └─[turnsInJail < 3]───► Ở lại tù, kết thúc lượt
 ```
 
@@ -180,103 +197,111 @@ handleJailTurn(player)
 
 ## 5. Xử Lý Hiệu Ứng Ô (`applySquareEffect` — Bước 2.2)
 
-Đây là bước `GameController` phân loại ô và điều phối tương tác:
+Đây là bước `GameController` phân loại ô và điều phối tương tác dựa trên đa hình `Square`:
 
 ```java
 private void applySquareEffect(Player player, Square sq) {
-    sq.applyEffect(player);   // Gọi hiệu ứng bắt buộc (đa hình)
-
-    // Sau khi applyEffect, kiểm tra các tương tác tự chọn:
     if (sq instanceof AssetSquare asset) {
-        if (asset.getOwner() == null) {
-            // Ô vô chủ → hỏi có muốn mua không
-            handleUnownedAsset(player, asset);
-        } else if (asset.getOwner() == player) {
-            // Ô của chính mình → không có gì xảy ra tự động
-        } else {
-            // Ô của người khác → applyEffect() đã tính tiền thuê
-            // → kiểm tra phá sản ngay sau
-            checkBankruptcy(player, 0 /* đã deduct trong applyEffect */, asset.getOwner());
-        }
+        handleAssetSquare(player, asset);
+
+    } else if (sq instanceof CardSquare cardSq) {
+        handleCardSquare(player, cardSq);
+
+    } else if (sq instanceof TaxSquare taxSq) {
+        handleTaxSquare(player, taxSq);
+
+    } else {
+        // GoSquare, FreeParkingSquare, JailSquare (ô 30 GoToJail)
+        sq.applyEffect(player);
+        printSquareMessage(player, sq);
     }
-    // TaxSquare, CardSquare, GoToJail, FreePark → applyEffect() tự xử lý hoàn toàn
-    // Sau TaxSquare → cũng cần checkBankruptcy(player, 0, null)
 }
 ```
 
 > [!NOTE]
-> `applyEffect()` trên `AssetSquare` đã tự trừ tiền người chơi và cộng cho chủ. `GameController` chỉ cần gọi `checkBankruptcy` **sau** đó để xử lý trường hợp không đủ tiền.
+> - `AssetSquare.applyEffect(player)` đã trừ phần tiền mặt khả dụng và chuyển cho chủ sở hữu (`owner`), còn `TaxSquare.applyEffect(player)` đã trừ tối đa số dư hiện có cho Ngân hàng.
+> - Sau đó `handleAssetSquare()` / `handleTaxSquare()` tính phần còn thiếu (`shortage = rent - rentPaid` hoặc `tax - taxPaid`) và gọi `resolveDebtShortage(player, shortage, creditor)` để xử lý thế chấp cưỡng chế hoặc tuyên bố phá sản.
 
 ---
 
-### 5.1. Tương Tác Mua Tài Sản (`handleUnownedAsset` — Bước 2.2)
+### 5.1. Tương Tác Tài Sản & Mua Đất (`handleAssetSquare` & `handleUnownedAsset` — Bước 2.2)
+
+- Nếu `asset.getOwner() == null`: gọi `handleUnownedAsset(player, asset)`.
+- Nếu `asset.getOwner() == player`: an toàn; nếu là `PropertySquare` sẽ gọi thêm `handleUpgradeOffer(player, prop)`.
+- Nếu `asset.getOwner() != player`: nếu `asset.isMortgaged()` thì miễn tiền thuê; ngược lại gọi `asset.applyEffect(player)` và nếu `rentPaid < rent` thì gọi `resolveDebtShortage(player, shortage, owner)`.
 
 ```
 handleUnownedAsset(player, assetSquare)
   │
   ├─[player đủ tiền mua?]
   │   ├─YES──► Hỏi: "Mua [tên ô] với giá $X? (y/n)"
-  │   │          ├─[y]──► assetSquare.buyAsset(player)   ← trừ tiền + gán owner + thêm vào ownedAssets
-  │   │          └─[n]──► (bỏ qua — tương lai: mở đấu giá)
+  │   │          ├─[y/yes/có]──► assetSquare.buyAsset(player)   ← trừ tiền + gán owner + thêm vào ownedAssets
+  │   │          └─[n]─────────► (bỏ qua — tương lai: mở phiên đấu giá)
   │   └─NO───► Thông báo không đủ tiền, bỏ qua
   │
-  └─► (Tương lai — Phase 3: Tổ chức đấu giá nếu người chơi từ chối mua)
+  └─► (Lộ trình mở rộng: Tổ chức đấu giá nếu người chơi từ chối mua)
 ```
 
 ---
 
-### 5.2. Tương Tác Thẻ Bài (`CardSquare`)
+### 5.2. Tương Tác Thẻ Bài (`handleCardSquare` & `CardSquare`)
 
-`CardSquare.applyEffect(player, allPlayers, board)` đã xử lý nội bộ:
+`CardSquare.applyEffect(player, activePlayers, board)` xử lý nội bộ:
 - Rút thẻ từ bộ bài (`deck.drawCard()`)
-- Thực thi hiệu ứng (`card.applyEffect(player, allPlayers, board)`)
-- Trả thẻ về cuối bộ nếu không phải thẻ giữ lại
+- Thực thi hiệu ứng (`card.applyEffect(player, activePlayers, board)`)
+- Trả thẻ về cuối bộ nếu không phải thẻ giữ lại (`!card.isKeptByPlayer()`)
 
-`GameController` cần đảm bảo truyền đúng tham số `allPlayers` (dùng `activePlayers`) và `board`:
+Sau khi rút thẻ, `handleCardSquare` kiểm tra nếu vị trí người chơi thay đổi (`newSquare != cardSq && !player.isInJail()`) thì tiếp tục gọi `applySquareEffect(player, newSquare)`:
 
 ```java
-// Trong applySquareEffect:
-if (sq instanceof CardSquare cardSq) {
-    cardSq.applyEffect(player, activePlayers, board);
-    // Sau đó kiểm tra phá sản nếu thẻ có trừ tiền
+// Trong handleCardSquare:
+Card drawnCard = cardSq.applyEffect(player, activePlayers, board);
+// Hiển thị title, description, kiểm tra keptByPlayer...
+Square newSquare = board.getSquare(player.getPosition());
+if (newSquare != cardSq && !player.isInJail()) {
+    applySquareEffect(player, newSquare);
 }
 ```
 
 ---
 
-### 5.3. Tương Tác Nâng Cấp Nhà (`handleUpgrade` — Bước 2.2)
+### 5.3. Tương Tác Nâng Cấp Nhà (`handleUpgradeOffer` & `handleActiveUpgrade` — Bước 2.2)
 
-Nâng cấp nhà là **hành động chủ động**, không phải bắt buộc khi dừng chân. `GameController` cho phép người chơi nâng cấp vào **đầu hoặc cuối lượt của họ** (trước khi đổ xúc xắc hoặc sau khi di chuyển).
+Nâng cấp nhà có thể thực hiện ngay khi dừng trên đất mình (`handleUpgradeOffer`) hoặc chủ động trong menu cuối lượt (`handleActiveUpgrade` từ `handleActiveActionsMenu`):
 
 ```
-handleUpgrade(player)
+handleActiveUpgrade(player)
   │
-  ├─► Liệt kê các PropertySquare đủ điều kiện nâng cấp
-  │     Điều kiện: player.hasFullColorGroup(group) && prop.canUpgrade(player)
+  ├─► Lọc danh sách PropertySquare thỏa prop.canUpgrade(player)
+  │     (Đủ ColorGroup, không ô nào thế chấp, xây đều tay, cấp < 5, đủ tiền)
   │
   ├─► Hỏi người chơi chọn ô nào nâng cấp
   │
-  └─► property.upgrade()   ← trừ houseCost, tăng houseLevel
+  └─► chosen.upgrade(player)   ← trừ houseCost, tăng houseLevel
 ```
 
 > [!IMPORTANT]
-> Luật "xây đều tay": Phải đảm bảo tất cả ô trong cùng ColorGroup có số nhà chênh nhau không quá 1. `PropertySquare.canUpgrade()` đã kiểm tra điều này — `GameController` chỉ cần gọi và hiển thị kết quả.
+> Luật "xây đều tay": Phải đảm bảo tất cả ô trong cùng `ColorGroup` có số nhà chênh nhau không quá 1. `PropertySquare.canUpgrade(player)` đã kiểm tra điều này — `GameController` chỉ cần gọi và hiển thị kết quả.
 
 ---
 
-### 5.4. Tương Tác Thế Chấp / Chuộc Tài Sản
+### 5.4. Tương Tác Thế Chấp / Chuộc Tài Sản & Giao Dịch (`handleActiveActionsMenu`)
 
-Người chơi có thể thế chấp bất kỳ lúc nào trong lượt của mình:
+Cuối mỗi lượt (khi `!player.isBankrupt() && !player.isInJail()`), `handleActiveActionsMenu(player)` mở menu 4 lựa chọn:
+1. `[1]` Kết thúc lượt
+2. `[2]` Nâng cấp nhà (`handleActiveUpgrade(player)`)
+3. `[3]` Quản lý Thế chấp / Chuộc lại đất (`handleActiveMortgageMenu(player)` → `handleMortgageAsset` / `handleUnmortgageAsset`)
+4. `[4]` Thương lượng & Giao dịch (`handleTradeMenu(player)` dùng `TradeOffer`, `TradeValidator`, `TradeExecutor`)
 
 ```java
 // Thế chấp
 if (asset.canMortgage(player)) {
-    asset.mortgage();   // Tự động cộng getMortgageValue() vào balance của owner
+    asset.mortgage(player);   // Tự động cộng getMortgageValue() vào balance của owner
 }
 
 // Chuộc lại
 if (asset.canUnmortgage(player)) {
-    asset.unmortgage(); // Tự động trừ getUnmortgageCost() = mortgage_value * 1.1
+    asset.unmortgage(player); // Tự động trừ getUnmortgageCost() = round(mortgage_value * 1.1)
 }
 ```
 
@@ -286,36 +311,41 @@ if (asset.canUnmortgage(player)) {
 
 > Toàn bộ logic phá sản xem chi tiết tại [`docs/Quy ước chung về phá sản (bankruptcy).md`](Quy%20ước%20chung%20về%20phá%20sản%20(bankruptcy).md).
 
-### Tóm tắt flow trong `GameController`:
+### Tóm tắt flow trong `GameController` (`resolveDebtShortage` — triển khai spec `checkBankruptcy`):
 
 ```
-checkBankruptcy(debtor, amountStillOwed, creditor)
+resolveDebtShortage(debtor, shortage, creditor)
   │
-  ├─[Còn đủ tiền mặt]──► deductMoney() → return false (không phá sản)
+  ├─[shortage <= 0]────────────► return false
   │
-  ├─[Có thể thế chấp thêm]──► forceMortgageToPayDebt(debtor, shortage)
-  │                              └─► Tự động thế chấp các tài sản chưa thế chấp
-  │                                  cho đến khi đủ tiền hoặc hết tài sản
+  ├─[Thế chấp cưỡng chế]──────► forceMortgageToPayDebt(debtor, shortage)
+  │                                └─► Tự động thế chấp các tài sản hợp lệ (canMortgage(debtor))
+  │                                    cho đến khi đủ tiền hoặc hết tài sản
   │
-  ├─[Sau thế chấp đủ tiền]──► deductMoney() → return false
+  ├─[balance >= shortage]──────► debtor.deductMoney(shortage)
+  │                              nếu creditor != null → creditor.addMoney(shortage)
+  │                              return false (thoát hiểm thành công)
   │
-  └─[Vẫn không đủ]──────────► declareBankruptcy(debtor, creditor)
-                                  ├─[creditor == null]──► returnAssetsToBank(debtor)
-                                  └─[creditor != null]──► transferAssets(debtor, creditor)
-                                                           creditor.addMoney(debtor.balance)
-                                  debtor.setBankrupt(true)
-                                  activePlayers.remove(debtor)
-                                  return true
+  └─[Vẫn không đủ]─────────────► declareBankruptcy(debtor, creditor)
+                                   ├─[creditor == null]──► returnAssetsToBank(debtor)
+                                   │                       (owner=null, isMortgaged=false, houseLevel=0)
+                                   └─[creditor != null]──► creditor.addMoney(debtor.getBalance())
+                                                           transferAssets(debtor, creditor)
+                                                           chuyển các outOfJailFreeTickets cho creditor
+                                   debtor.deductMoney(debtor.getBalance())  // balance = 0
+                                   debtor.setBankrupt(true)
+                                   activePlayers.remove(debtor)
+                                   return true
 ```
 
-### Checklist các hàm cần implement trong `GameController`:
+### Checklist các hàm đã triển khai trong `GameController` & `Player`:
 
-- [ ] `int getNetWorth(Player p)` — tổng tài sản có thể huy động (thêm vào `Player` hoặc tính trong GC)
-- [ ] `void forceMortgageToPayDebt(Player debtor, int shortage)` — tự động thế chấp để gom đủ tiền
-- [ ] `void returnAssetsToBank(Player debtor)` — thu hồi tất cả tài sản về "ngân hàng" (reset owner = null)
-- [ ] `void transferAssets(Player debtor, Player creditor)` — chuyển toàn bộ tài sản sang chủ nợ
-- [ ] `boolean checkBankruptcy(Player debtor, int amountStillOwed, Player creditor)` — điều phối toàn bộ flow
-- [ ] `void declareBankruptcy(Player debtor, Player creditor)` — tuyên bố phá sản, loại người chơi
+- [x] `int getNetWorth(Player p)` — ủy quyền sang `player.getNetWorth()` (đã có trong `Player.java` và `GameController.java`)
+- [x] `void forceMortgageToPayDebt(Player debtor, int shortage)` — tự động thế chấp để gom đủ tiền
+- [x] `void returnAssetsToBank(Player debtor)` — thu hồi tất cả tài sản về "ngân hàng" (`owner = null`, `isMortgaged = false`, `houseLevel = 0`)
+- [x] `void transferAssets(Player debtor, Player creditor)` — chuyển toàn bộ tài sản sang chủ nợ (giữ nguyên thế chấp)
+- [x] `boolean resolveDebtShortage(Player debtor, int shortage, Player creditor)` — điều phối flow xử lý thiếu nợ (`checkBankruptcy` theo spec)
+- [x] `void declareBankruptcy(Player debtor, Player creditor)` — tuyên bố phá sản, chuyển tiền/vé ra tù/tài sản và loại người chơi
 
 ---
 
@@ -323,14 +353,18 @@ checkBankruptcy(debtor, amountStillOwed, creditor)
 
 ```java
 private void checkWinCondition() {
-    if (activePlayers.size() == 1) {
+    if (activePlayers.size() <= 1) {
         gameOver = true;
     }
 }
 
 private void announceWinner() {
+    if (activePlayers.isEmpty()) {
+        System.out.println("\n💀 Tất cả người chơi đều đã phá sản! Trò chơi kết thúc hòa!");
+        return;
+    }
     Player winner = activePlayers.get(0);
-    System.out.println("🏆 " + winner.getName() + " đã chiến thắng!");
+    // In bảng chúc mừng người chiến thắng
 }
 ```
 
@@ -352,12 +386,13 @@ sequenceDiagram
     participant SQ as Square (đa hình)
 
     User->>GC: startGame()
-    loop while activePlayers.size() > 1
+    loop while !gameOver && activePlayers.size() > 1
         GC->>GC: playTurn(currentPlayer)
+        GC->>DC: dice.resetConsecutiveDoubles()
         alt Đang ở tù
             GC->>User: Hiển thị menu thoát tù
             User->>GC: Chọn 1 / 2 / 3
-            GC->>PL: payBail() / useTicketToFree() / roll & check double
+            GC->>PL: payBail() / useTicketToFree() / tryRollForJail()
         end
         GC->>DC: dice.roll()
         DC-->>GC: die1, die2, total, isDouble
@@ -366,26 +401,34 @@ sequenceDiagram
             PL->>PL: sendToJail()
             Note over PL: Kết thúc lượt ngay
         else Lượt bình thường
-            GC->>BD: movePlayer(player, total)
-            BD->>PL: move(steps) [+ passGo() nếu qua ô 0]
+            GC->>PL: move(steps) [+ passGo() nếu qua ô 0]
+            GC->>BD: getSquare(player.getPosition())
             BD-->>GC: currentSquare
-            GC->>SQ: applyEffect(player [, allPlayers, board])
             alt AssetSquare — vô chủ
                 GC->>User: "Mua X với giá $Y? (y/n)"
                 User->>GC: y → asset.buyAsset(player)
             else AssetSquare — có chủ
+                GC->>SQ: asset.applyEffect(player)
                 SQ->>PL: deductMoney(rent) + owner.addMoney(rent)
-                GC->>GC: checkBankruptcy(player, 0, owner)
+                opt rentPaid < rent
+                    GC->>GC: resolveDebtShortage(player, shortage, owner)
+                end
             else TaxSquare
+                GC->>SQ: taxSq.applyEffect(player)
                 SQ->>PL: deductMoney(tax)
-                GC->>GC: checkBankruptcy(player, 0, null)
+                opt taxPaid < tax
+                    GC->>GC: resolveDebtShortage(player, shortage, null)
+                end
             else CardSquare
+                GC->>SQ: cardSq.applyEffect(player, activePlayers, board)
                 SQ->>SQ: deck.drawCard() → card.applyEffect(...)
-            else GoToJail (ô 30)
-                SQ->>PL: sendToJail()
-            else GO / FreePark
-                Note over SQ: Không có hiệu ứng thêm
+            else GoToJail / GO / FreeParking
+                GC->>SQ: sq.applyEffect(player)
             end
+        end
+        opt !player.isBankrupt() && !player.isInJail()
+            GC->>GC: handleActiveActionsMenu(player)
+            Note over GC,User: [1] Kết thúc | [2] Nâng cấp | [3] Thế chấp | [4] Trade
         end
         GC->>GC: checkWinCondition()
         GC->>GC: nextPlayer()
@@ -395,41 +438,44 @@ sequenceDiagram
 
 ---
 
-## 9. Tổng Hợp Các Hàm Cần Viết trong `GameController`
+## 9. Tổng Hợp Các Hàm trong `GameController`
 
-| Hàm | Vai trò | Ưu tiên |
-|:----|:--------|:-------:|
-| `GameController(List<String> names)` | Constructor, khởi tạo Board, Dice, Players | ✅ Làm ngay |
-| `startGame()` | Vòng lặp chính `while activePlayers > 1` | ✅ Làm ngay |
-| `playTurn(Player)` | Điều phối 1 lượt (gọi normal / jail turn) | ✅ Làm ngay |
-| `handleNormalTurn(Player)` | Đổ xúc xắc, di chuyển, gọi applySquareEffect | ✅ Làm ngay |
-| `handleJailTurn(Player)` | Menu thoát tù, kiểm tra turnsInJail | ✅ Làm ngay |
-| `applySquareEffect(Player, Square)` | Phân loại ô, điều phối tương tác | ✅ Làm ngay |
-| `handleUnownedAsset(Player, AssetSquare)` | Hỏi mua, gọi buyAsset() | ✅ Làm ngay |
-| `checkBankruptcy(Player, int, Player)` | Kiểm tra & xử lý phá sản | ✅ Làm ngay |
-| `declareBankruptcy(Player, Player)` | Tuyên bố phá sản, loại người chơi | ✅ Làm ngay |
-| `forceMortgageToPayDebt(Player, int)` | Tự động thế chấp để trả nợ | ✅ Làm ngay |
-| `returnAssetsToBank(Player)` | Thu hồi tài sản về ngân hàng (reset owner) | ✅ Làm ngay |
-| `transferAssets(Player debtor, Player creditor)` | Chuyển tài sản sang chủ nợ | ✅ Làm ngay |
-| `checkWinCondition()` | Kiểm tra còn 1 người → kết thúc | ✅ Làm ngay |
-| `announceWinner()` | In thông báo thắng | ✅ Làm ngay |
-| `nextPlayer()` | Tăng currentPlayerIndex theo vòng tròn | ✅ Làm ngay |
+| Hàm | Vai trò | Trạng thái |
+|:----|:--------|:----------:|
+| `setupGameFromConsole()` & `main(String[])` | Menu khởi tạo Console & entry point | ✅ Đã hoàn thành |
+| `GameController(List<String>, boolean)` | Constructor, khởi tạo Board, Dice, Players, tùy chọn shuffle | ✅ Đã hoàn thành |
+| `startGame()` | Vòng lặp chính `while (!gameOver && activePlayers.size() > 1)` | ✅ Đã hoàn thành |
+| `playTurn(Player)` | Điều phối 1 lượt (gọi normal / jail turn & menu cuối lượt) | ✅ Đã hoàn thành |
+| `handleNormalTurn(Player)` | Đổ xúc xắc, di chuyển, gọi `applySquareEffect`, đệ quy đổ đôi | ✅ Đã hoàn thành |
+| `handleJailTurn(Player)` & `tryRollForJail(...)` | Menu thoát tù, kiểm tra `turnsInJail` và ra tù bắt buộc sau 3 lượt | ✅ Đã hoàn thành |
+| `applySquareEffect(Player, Square)` | Phân loại ô, điều phối tương tác & xử lý nợ | ✅ Đã hoàn thành |
+| `handleUnownedAsset(Player, AssetSquare)` | Hỏi mua ô vô chủ, gọi `buyAsset()` | ✅ Đã hoàn thành |
+| `resolveDebtShortage(Player, int, Player)` | Kiểm tra & giải quyết thiếu nợ (`checkBankruptcy` theo spec) | ✅ Đã hoàn thành |
+| `getNetWorth(Player)` | Lấy tổng tài sản có thể huy động của người chơi | ✅ Đã hoàn thành |
+| `declareBankruptcy(Player, Player)` | Tuyên bố phá sản, chuyển tiền/thẻ/tài sản, loại người chơi | ✅ Đã hoàn thành |
+| `forceMortgageToPayDebt(Player, int)` | Tự động thế chấp các tài sản hợp lệ để trả nợ | ✅ Đã hoàn thành |
+| `returnAssetsToBank(Player)` | Thu hồi tài sản về ngân hàng (reset owner, thế chấp, `houseLevel`) | ✅ Đã hoàn thành |
+| `transferAssets(Player, Player)` | Chuyển tài sản sang chủ nợ (giữ nguyên trạng thái thế chấp) | ✅ Đã hoàn thành |
+| `checkWinCondition()` & `announceWinner()` | Kiểm tra còn ≤ 1 người → kết thúc & công bố thắng cuộc | ✅ Đã hoàn thành |
+| `nextPlayer()` | Tăng `currentPlayerIndex` theo vòng tròn | ✅ Đã hoàn thành |
 | `handleActiveActionsMenu(Player)` | Menu hành động chủ động cuối lượt | ✅ Đã hoàn thành |
 | `handleActiveUpgrade(Player)` | Liệt kê & nâng cấp nhà trên bất kỳ ô đất hợp lệ | ✅ Đã hoàn thành |
 | `handleActiveMortgageMenu(Player)` | Menu chủ động thế chấp / chuộc lại đất | ✅ Đã hoàn thành |
 | `handleMortgageAsset(Player)` | Chọn ô đất thế chấp vay tiền Ngân hàng | ✅ Đã hoàn thành |
 | `handleUnmortgageAsset(Player)` | Chuộc lại ô đất (trả tiền thế chấp + 10% lãi) | ✅ Đã hoàn thành |
-| `handleTradeMenu(Player)` | Menu thương lượng & giao dịch giữa 2 người chơi | 🔲 Giai đoạn 3 (Xem [Quy ước giao dịch](Quy%20ước%20chung%20về%20giao%20dịch%20(trade).md)) |
+| `handleTradeMenu(Player)` | Menu thương lượng & giao dịch giữa 2 người chơi (Xem [Quy ước giao dịch](Quy%20ước%20chung%20về%20giao%20dịch%20(trade).md)) | ✅ Đã hoàn thành |
 
 ---
 
 ## 10. Mapping Với Bảng Tiến Độ
 
-| Bước | Nội dung | Hàm chính trong GameController | Trạng thái |
-|:-----|:---------|:-------------------------------|:----------:|
+| Bước / Giai đoạn | Nội dung | Thành phần chính | Trạng thái |
+|:-----|:---------|:-----------------|:----------:|
 | **Bước 2.1** | Thiết kế Game Loop | `startGame()`, `playTurn()`, `handleNormalTurn()`, `handleJailTurn()`, `nextPlayer()` | ✅ 100% |
 | **Bước 2.2** | Tương tác người chơi (Mua ô, Xây nhà, Nộp bảo lãnh, Menu chủ động) | `applySquareEffect()`, `handleUnownedAsset()`, `handleActiveActionsMenu()`, `handleActiveUpgrade()`, `handleActiveMortgageMenu()` | ✅ 100% |
 | **Bước 2.3** | Cơ chế giải quyết Phá sản (`Bankruptcy`) | `resolveDebtShortage()`, `forceMortgageToPayDebt()`, `declareBankruptcy()`, `returnAssetsToBank()`, `transferAssets()` | ✅ 100% |
+| **Bước 2.4 / Giai đoạn 3** | Giao dịch giữa người chơi (`Trade`) | Package `ProjectOop.trade.*` & `handleTradeMenu()` | ✅ 100% |
+| **Giai đoạn 4** | Giao diện đồ họa (Swing GUI 60 FPS) | `ProjectOop.ui.GameUI` (tái sử dụng toàn bộ Core Domain & logic Trade/Bankruptcy) | ✅ Đã tích hợp |
 
 ---
 
@@ -437,9 +483,12 @@ sequenceDiagram
 
 | Thành phần | Trạng thái | Ghi chú |
 |:-----------|:----------:|:--------|
-| `Board.java` | ✅ Hoàn chỉnh | 40 ô đầy đủ, 2 bộ bài đã xáo |
-| `Player.java` | ✅ Hoàn chỉnh | Đủ fields + hàm nghiệp vụ, thiếu `getNetWorth()` |
-| `Dice.java` | ✅ Hoàn chỉnh | roll, isDouble, isSpeeding |
-| `Square` / subclasses | ✅ Hoàn chỉnh | applyEffect đa hình, buyAsset, mortgage |
-| `Card` / `CardDeck` | ✅ Hoàn chỉnh | 32 thẻ đủ, chu kỳ bài hoạt động |
-| `GameController.java` | ❌ Chưa implement | **Toàn bộ §3–§9 cần viết mới** |
+| `Board.java` | ✅ Hoàn chỉnh | 40 ô bản đồ Việt Nam đầy đủ, 2 bộ bài đã xáo |
+| `Player.java` | ✅ Hoàn chỉnh | Đầy đủ fields + nghiệp vụ, bao gồm `hasHousesInColorGroup()` & `getNetWorth()` |
+| `Dice.java` | ✅ Hoàn chỉnh | `roll`, `isDouble`, `isSpeeding`, `resetConsecutiveDoubles`, `setDice` |
+| `Square` / subclasses | ✅ Hoàn chỉnh | `applyEffect` đa hình, `buyAsset`, `mortgage`/`unmortgage`, `upgrade` |
+| `Card` / `CardDeck` | ✅ Hoàn chỉnh | 32 thẻ đủ (`CH_01`–`16`, `CC_01`–`16`), chu kỳ bài hoạt động |
+| `trade` package | ✅ Hoàn chỉnh | `TradeOffer`, `TradeValidator`, `TradeValidationResult`, `TradeExecutor` |
+| `GameController.java` | ✅ Hoàn chỉnh | Đã triển khai đầy đủ §2–§9 cho vòng lặp Console |
+| `ui/GameUI.java` | ✅ Đã triển khai | Giao diện Swing 60 FPS đầy đủ luồng chơi, quản lý tài sản & Trade |
+| Mở rộng tương lai | 🔲 Lộ trình tiếp theo | Đấu giá ô đất (Auction), bán nhà (`sellHouse()`), chuẩn hóa test JUnit |

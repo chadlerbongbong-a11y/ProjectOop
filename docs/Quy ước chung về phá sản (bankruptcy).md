@@ -78,19 +78,19 @@ Trước khi tuyên bố phá sản, người chơi **được phép / bị yêu
 ## 4. Hai loại chủ nợ — xử lý khác nhau
 
 ### 4.1 Chủ nợ là **Ngân hàng (Bank)**
-- Nguồn: `TaxSquare`, thẻ phạt ngân hàng.
-- Khi phá sản: toàn bộ tài sản còn lại của người chơi **trả về ngân hàng** (hủy owner, reset về unowned).
+- Nguồn: `TaxSquare`, bảo lãnh ra tù bắt buộc ở lượt 3, hoặc thẻ phạt ngân hàng.
+- Khi phá sản: toàn bộ tài sản còn lại của người chơi **trả về ngân hàng** (`owner = null`, `isMortgaged = false`, `houseLevel = 0`). *(Lộ trình mở rộng: đưa vào đấu giá công khai theo luật Hasbro).*
 - `balance` đặt về `0`.
 - `isBankrupt = true`.
 
 ### 4.2 Chủ nợ là **người chơi khác**
-- Nguồn: `AssetSquare.applyEffect()` — tiền thuê nhà.
-- Khi phá sản: toàn bộ tiền còn lại **chuyển cho chủ nợ**, toàn bộ tài sản còn lại **chuyển quyền sở hữu cho chủ nợ** (không qua đấu giá).
+- Nguồn: `AssetSquare.applyEffect()` — tiền thuê nhà/ga/tiện ích (hoặc thẻ phạt trả cho người chơi khác).
+- Khi phá sản: toàn bộ tiền còn lại **chuyển cho chủ nợ**, toàn bộ tài sản còn lại **chuyển quyền sở hữu cho chủ nợ** (giữ nguyên trạng thái thế chấp), đồng thời chuyển giao **thẻ ra tù miễn phí** (nếu có).
 - `balance` đặt về `0`.
 - `isBankrupt = true`.
 
-> [!WARNING]
-> `AssetSquare.applyEffect()` hiện chỉ chuyển **tiền** (số dư còn lại) sang chủ nợ khi người chơi không đủ tiền, **chưa chuyển tài sản**. Việc chuyển tài sản đầy đủ sẽ do `GameController.declareBankruptcy()` → `transferAssets()` xử lý.
+> [!NOTE]
+> `AssetSquare.applyEffect()` chỉ trừ và chuyển **tiền mặt khả dụng** sang chủ nợ khi người chơi không đủ tiền, **không tự chuyển tài sản hay set phá sản**. Phần thế chấp cưỡng chế, chuyển tài sản và `setBankrupt(true)` được xử lý tập trung tại tầng điều phối (`GameController.resolveDebtShortage()` → `declareBankruptcy()` và `GameUI.resolveDebtShortageUI()`).
 
 ---
 
@@ -98,22 +98,22 @@ Trước khi tuyên bố phá sản, người chơi **được phép / bị yêu
 
 ```
 netWorth = balance
-         + Σ getMortgageValue() của mọi AssetSquare chưa thế chấp
+         + Σ getMortgageValue() của mọi AssetSquare thỏa canMortgage(this)
 ```
 
-> `netWorth < khoản_nợ` → **không thể thoát phá sản**.
+> `netWorth < khoản_nợ` → **không thể thoát phá sản** bằng cách thế chấp.
 
-### Hàm đề xuất thêm vào `Player`
+### Hàm đã triển khai trong `Player.java`:
 
 ```java
 /**
- * Tổng tài sản có thể huy động (tiền mặt + giá trị thế chấp tối đa).
+ * Tổng tài sản có thể huy động (tiền mặt + giá trị thế chấp tối đa các tài sản hợp lệ).
  * Dùng để kiểm tra khả năng trả nợ trước khi tuyên bố phá sản.
  */
 public int getNetWorth() {
     int total = this.balance;
     for (AssetSquare asset : ownedAssets) {
-        if (!asset.isMortgaged()) {
+        if (asset.canMortgage(this)) {
             total += asset.getMortgageValue();
         }
     }
@@ -123,28 +123,38 @@ public int getNetWorth() {
 
 ---
 
-## 6. Quy trình `checkBankruptcy` trong `GameLoop`
+## 6. Quy trình xử lý thiếu nợ (`resolveDebtShortage` — triển khai spec `checkBankruptcy`)
+
+Sau khi `AssetSquare.applyEffect()` hoặc `TaxSquare.applyEffect()` đã trừ hết số tiền mặt hiện có của người chơi, phần còn thiếu `shortage` được truyền vào `GameController.resolveDebtShortage(debtor, shortage, creditor)`:
 
 ```java
 /**
- * Gọi ngay sau khi người chơi nhận khoản nợ (thuê nhà, thuế, v.v.).
- * Trả về true nếu người chơi bị loại (phá sản).
+ * Giải quyết khoản nợ còn thiếu (shortage) sau khi người chơi đã dùng hết tiền mặt.
+ * Triển khai đặc tả checkBankruptcy trong GameController.
  *
  * @param debtor   người chơi mắc nợ
- * @param amount   khoản nợ cần trả
- * @param creditor null = Ngân hàng, non-null = người chơi chủ nợ
+ * @param shortage số tiền còn thiếu
+ * @param creditor chủ nợ (người chơi khác hoặc null nếu là Ngân hàng)
+ * @return true nếu người chơi bị loại do phá sản, false nếu thoát nợ thành công
  */
-boolean checkBankruptcy(Player debtor, int amount, Player creditor) {
-    // 1. Còn đủ tiền mặt → trả luôn, không phá sản
-    if (debtor.deductMoney(amount)) return false;
+public boolean resolveDebtShortage(Player debtor, int shortage, Player creditor) {
+    if (shortage <= 0) {
+        return false;
+    }
 
-    // 2. Thế chấp tài sản để huy động thêm tiền
-    forceMortgageToPayDebt(debtor, amount - debtor.getBalance());
+    // 1. Tự động thế chấp các tài sản hợp lệ (canMortgage) để gom tiền
+    forceMortgageToPayDebt(debtor, shortage);
 
-    // 3. Kiểm tra lại sau thế chấp
-    if (debtor.deductMoney(amount)) return false;
+    // 2. Kiểm tra lại khả năng thanh toán sau thế chấp
+    if (debtor.getBalance() >= shortage) {
+        debtor.deductMoney(shortage);
+        if (creditor != null) {
+            creditor.addMoney(shortage);
+        }
+        return false; // Thoát hiểm thành công
+    }
 
-    // 4. Vẫn không đủ → tuyên bố phá sản
+    // 3. Vẫn không đủ → tuyên bố phá sản
     declareBankruptcy(debtor, creditor);
     return true;
 }
@@ -152,20 +162,23 @@ boolean checkBankruptcy(Player debtor, int amount, Player creditor) {
 
 ---
 
-## 7. Quy trình `declareBankruptcy` trong `GameLoop`
+## 7. Quy trình `declareBankruptcy` trong `GameController`
 
 ```java
-void declareBankruptcy(Player debtor, Player creditor) {
+private void declareBankruptcy(Player debtor, Player creditor) {
     if (creditor == null) {
-        // Nợ Ngân hàng: trả tiền còn lại cho Bank, hủy tài sản
+        // Nợ Ngân hàng: thu hồi tài sản về Bank (owner = null, isMortgaged = false, houseLevel = 0)
         returnAssetsToBank(debtor);
     } else {
-        // Nợ người chơi khác: chuyển tiền + tài sản cho chủ nợ
+        // Nợ người chơi khác: chuyển tiền còn lại + tài sản + thẻ ra tù cho chủ nợ
         creditor.addMoney(debtor.getBalance());
         transferAssets(debtor, creditor);
+        while (debtor.useOutOfJailTicket()) {
+            creditor.addOutOfJailTicket();
+        }
     }
 
-    debtor.addMoney(-debtor.getBalance()); // balance = 0
+    debtor.deductMoney(debtor.getBalance()); // balance = 0
     debtor.setBankrupt(true);
 
     // Loại khỏi vòng lặp game
@@ -179,10 +192,10 @@ void declareBankruptcy(Player debtor, Player creditor) {
 
 ```
 Vòng lặp chính kết thúc khi:
-  activePlayers.size() == 1
-    → người còn lại là WINNER
+  activePlayers.size() <= 1
+    → người còn lại là WINNER (nếu empty thì hòa)
 
-Hoặc:
+Hoặc (mở rộng tương lai):
   đạt giới hạn số vòng (nếu có thời gian giới hạn)
     → so sánh netWorth để xác định người thắng
 ```
@@ -193,27 +206,29 @@ Hoặc:
 
 | File | Trạng thái | Ghi chú |
 |---|---|---|
-| `Player.java` | ✅ field `isBankrupt`, getter/setter đầy đủ | Sẵn sàng dùng |
-| `AssetSquare.applyEffect()` | ✅ **đã dọn** — không còn `setBankrupt` | Chuyển tạm số dư cho chủ, `GameController` xử lý phần còn lại |
-| `TaxSquare.applyEffect()` | ✅ **đã dọn** — không còn `setBankrupt` | Deduct tối đa có thể, `GameController` xử lý phần còn lại |
-| `CardDeck` (thẻ tương tác nhiều người) | ✅ dùng `!other.isBankrupt()` để lọc người chơi còn sống | Đúng — chỉ đọc flag, không set |
-| `GameController` / `GameLoop` | ❌ chưa implement | 🔲 cần implement theo spec §6–7 |
+| `Player.java` | ✅ Đã hoàn chỉnh | Đầy đủ `isBankrupt`, getter/setter và `getNetWorth()` |
+| `AssetSquare.applyEffect()` | ✅ Đã dọn sạch `setBankrupt` | Chỉ chuyển tạm số dư khả dụng cho chủ, phần thiếu do tầng điều phối xử lý |
+| `TaxSquare.applyEffect()` | ✅ Đã dọn sạch `setBankrupt` | Trừ tối đa tiền mặt hiện có, phần thiếu do tầng điều phối xử lý |
+| `CardDeck` (thẻ tương tác nhiều người) | ✅ Dùng `!other.isBankrupt()` | Chỉ đọc cờ để lọc người chơi còn sống, không tự set |
+| `TradeValidator` | ✅ Dùng `isBankrupt()` | Chặn người chơi đã phá sản tham gia giao dịch |
+| `GameController.java` | ✅ Đã implement đầy đủ | Triển khai `resolveDebtShortage()`, `forceMortgageToPayDebt()`, `declareBankruptcy()`, `returnAssetsToBank()`, `transferAssets()` |
+| `ui/GameUI.java` | ✅ Đã đồng bộ | Xử lý qua `resolveDebtShortageUI()` theo đúng quy trình `GameController` (và kiểm tra `activeNonBankruptCount() <= 1`) |
 
 > [!NOTE]
-> `setBankrupt(true)` **chỉ được gọi duy nhất** từ `GameController.declareBankruptcy()`.
-> Tất cả file khác chỉ được **đọc** `isBankrupt()` để lọc người chơi, không được set.
+> `setBankrupt(true)` **tuyệt đối không** được gọi trong Core Domain (`Player`, `Board`, `Square`, `Card`, `trade`). Chỉ tầng điều phối (`GameController.declareBankruptcy()` ở Console và `GameUI.resolveDebtShortageUI()` ở Swing UI) được phép kích hoạt trạng thái này; mọi lớp khác chỉ đọc `isBankrupt()`.
 
 ---
 
-## 10. Checklist implement `GameLoop`
+## 10. Checklist implement `GameController` & Mở rộng
 
-- [ ] Thêm hàm `getNetWorth()` vào `Player`
-- [ ] Thêm hàm `forceMortgageToPayDebt(Player, int)` vào `GameController`
-- [ ] Thêm hàm `returnAssetsToBank(Player)` vào `GameController`
-- [ ] Thêm hàm `transferAssets(Player debtor, Player creditor)` vào `GameController`
-- [ ] Thêm hàm `checkBankruptcy(Player, int, Player)` vào `GameController`
-- [ ] Thêm hàm `declareBankruptcy(Player, Player)` vào `GameController`
-- [ ] Duy trì `List<Player> activePlayers` trong `GameController`
-- [ ] Vòng `while (activePlayers.size() > 1)` là vòng lặp chính
+- [x] Thêm hàm `getNetWorth()` vào `Player`
+- [x] Thêm hàm `forceMortgageToPayDebt(Player, int)` vào `GameController`
+- [x] Thêm hàm `returnAssetsToBank(Player)` vào `GameController`
+- [x] Thêm hàm `transferAssets(Player debtor, Player creditor)` vào `GameController`
+- [x] Thêm hàm `resolveDebtShortage(Player, int, Player)` (spec `checkBankruptcy`) vào `GameController`
+- [x] Thêm hàm `declareBankruptcy(Player, Player)` vào `GameController`
+- [x] Duy trì `List<Player> activePlayers` trong `GameController`
+- [x] Vòng `while (!gameOver && activePlayers.size() > 1)` là vòng lặp chính
 - [x] ~~Xóa logic bankrupt tạm trong `AssetSquare.applyEffect()`~~ ✅ done
 - [x] ~~Xóa logic bankrupt tạm trong `TaxSquare.applyEffect()`~~ ✅ done
+- [ ] (Mở rộng tương lai) Tự động bán nhà/khách sạn trước khi thế chấp tài sản theo luật Monopoly gốc (khi có `sellHouse()`)

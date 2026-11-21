@@ -114,8 +114,8 @@ classDiagram
     class TradeValidator {
         <<utility>>
         +validate(TradeOffer offer)$ TradeValidationResult
-        -checkPropertiesTradable(Player owner, List~AssetSquare~ props)$ boolean
-        -hasHousesInColorGroup(PropertySquare prop)$ boolean
+        +isAssetTradable(Player owner, AssetSquare asset)$ boolean
+        -checkPropertiesTradable(Player owner, List~AssetSquare~ properties)$ String
     }
 
     class TradeValidationResult {
@@ -124,7 +124,7 @@ classDiagram
         +isValid() boolean
         +getErrorMessage() String
         +success()$ TradeValidationResult
-        +fail(String msg)$ TradeValidationResult
+        +fail(String errorMessage)$ TradeValidationResult
     }
 
     class TradeExecutor {
@@ -134,6 +134,7 @@ classDiagram
 
     TradeValidator ..> TradeOffer : Kiểm tra
     TradeValidator ..> TradeValidationResult : Trả về kết quả
+    TradeValidator ..> Player : Kiểm tra hasHousesInColorGroup()
     TradeExecutor ..> TradeOffer : Thực thi giao dịch (Atomic)
     TradeExecutor ..> Player : Chuyển tiền & Thẻ
     TradeExecutor ..> AssetSquare : Chuyển quyền sở hữu
@@ -192,79 +193,96 @@ public class TradeOffer {
 ```
 
 #### B. Lớp `TradeValidator.java`
-Chịu trách nhiệm kiểm tra tính hợp lệ nghiệp vụ trước khi đề nghị được gửi đến đối phương:
+Chịu trách nhiệm kiểm tra tính hợp lệ nghiệp vụ (bao gồm chống trùng lặp tài sản bằng `HashSet` và kiểm tra điều kiện nhóm màu qua `owner.hasHousesInColorGroup(...)`) trước khi đề nghị được gửi đến đối phương:
 ```java
 public class TradeValidator {
 
     public static TradeValidationResult validate(TradeOffer offer) {
         if (offer == null) return TradeValidationResult.fail("Giao dịch không tồn tại.");
-        
+
         Player sender = offer.getSender();
         Player receiver = offer.getReceiver();
 
-        if (sender == null || receiver == null || sender == receiver) {
+        if (sender == null || receiver == null) {
             return TradeValidationResult.fail("Người tham gia giao dịch không hợp lệ.");
+        }
+        if (sender == receiver) {
+            return TradeValidationResult.fail("Không thể tự giao dịch với chính mình.");
         }
         if (sender.isBankrupt() || receiver.isBankrupt()) {
             return TradeValidationResult.fail("Người chơi đã phá sản không thể tham gia giao dịch.");
         }
         if (offer.isEmpty()) {
-            return TradeValidationResult.fail("Giao dịch rỗng không có tài sản nào được trao đổi.");
+            return TradeValidationResult.fail("Giao dịch rỗng: Phải có ít nhất một tài sản (tiền, đất, thẻ tù) được trao đổi.");
         }
 
         // 1. Kiểm tra tiền mặt
         if (sender.getBalance() < offer.getOfferedCash()) {
-            return TradeValidationResult.fail(sender.getName() + " không đủ tiền mặt để đưa ra.");
+            return TradeValidationResult.fail(sender.getName() + " không đủ tiền mặt...");
         }
         if (receiver.getBalance() < offer.getRequestedCash()) {
-            return TradeValidationResult.fail(receiver.getName() + " không đủ tiền mặt để đáp ứng.");
+            return TradeValidationResult.fail(receiver.getName() + " không đủ tiền mặt...");
         }
 
         // 2. Kiểm tra thẻ ra tù
         if (sender.getOutOfJailTicket() < offer.getOfferedJailCards()) {
-            return TradeValidationResult.fail(sender.getName() + " không có đủ vé ra tù đưa ra.");
+            return TradeValidationResult.fail(sender.getName() + " không đủ vé ra tù...");
         }
         if (receiver.getOutOfJailTicket() < offer.getRequestedJailCards()) {
-            return TradeValidationResult.fail(receiver.getName() + " không có đủ vé ra tù yêu cầu.");
+            return TradeValidationResult.fail(receiver.getName() + " không đủ vé ra tù...");
         }
 
-        // 3. Kiểm tra tính hợp lệ của bất động sản bên Sender
+        // 3. Kiểm tra trùng lặp tài sản (trong cùng 1 bên hoặc ở cả 2 bên)
+        Set<AssetSquare> offeredSet = new HashSet<>(offer.getOfferedProperties());
+        if (offeredSet.size() != offer.getOfferedProperties().size()) {
+            return TradeValidationResult.fail("Danh sách tài sản đưa ra bị trùng lặp.");
+        }
+        Set<AssetSquare> requestedSet = new HashSet<>(offer.getRequestedProperties());
+        if (requestedSet.size() != offer.getRequestedProperties().size()) {
+            return TradeValidationResult.fail("Danh sách tài sản yêu cầu bị trùng lặp.");
+        }
+        for (AssetSquare asset : offeredSet) {
+            if (requestedSet.contains(asset)) {
+                return TradeValidationResult.fail("Tài sản \"" + asset.getName() + "\" xuất hiện ở cả hai bên trao đổi.");
+            }
+        }
+
+        // 4. Kiểm tra quyền sở hữu & luật nhà của bên Sender và Receiver
         String senderPropErr = checkPropertiesTradable(sender, offer.getOfferedProperties());
         if (senderPropErr != null) return TradeValidationResult.fail(senderPropErr);
 
-        // 4. Kiểm tra tính hợp lệ của bất động sản bên Receiver
         String receiverPropErr = checkPropertiesTradable(receiver, offer.getRequestedProperties());
         if (receiverPropErr != null) return TradeValidationResult.fail(receiverPropErr);
 
         return TradeValidationResult.success();
     }
 
+    public static boolean isAssetTradable(Player owner, AssetSquare asset) {
+        if (owner == null || asset == null || asset.getOwner() != owner) {
+            return false;
+        }
+        if (asset instanceof PropertySquare prop) {
+            if (prop.getColorGroup() != null && owner.hasHousesInColorGroup(prop.getColorGroup())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static String checkPropertiesTradable(Player owner, List<AssetSquare> properties) {
         for (AssetSquare asset : properties) {
             if (asset.getOwner() != owner) {
-                return owner.getName() + " không sở hữu ô " + asset.getName();
+                return owner.getName() + " không sở hữu ô \"" + asset.getName() + "\"!";
             }
             if (asset instanceof PropertySquare prop) {
-                // Kiểm tra xem nhóm màu của ô này có ô nào đang có nhà không
-                if (hasHousesInColorGroup(owner, prop)) {
-                    return "Không thể giao dịch ô \"" + prop.getName() 
-                         + "\" vì nhóm màu " + prop.getColorGroup().getDisplayName() 
-                         + " đang có nhà! (Phải bán hết nhà về Ngân hàng trước).";
+                if (prop.getColorGroup() != null && owner.hasHousesInColorGroup(prop.getColorGroup())) {
+                    return "Không thể giao dịch ô \"" + prop.getName()
+                            + "\" vì nhóm màu " + prop.getColorGroup().getDisplayName()
+                            + " đang có nhà/khách sạn! (Bắt buộc phải bán hết nhà về Ngân hàng trước).";
                 }
             }
         }
         return null;
-    }
-
-    public static boolean hasHousesInColorGroup(Player owner, PropertySquare prop) {
-        if (prop.getColorGroup() == null) return false;
-        List<PropertySquare> group = owner.getOwnedPropertiesByColorGroup(prop.getColorGroup());
-        for (PropertySquare p : group) {
-            if (p.getHouseLevel() > 0) {
-                return true;
-            }
-        }
-        return false;
     }
 }
 ```
@@ -370,7 +388,10 @@ sequenceDiagram
 
 ---
 
-### 4.2. Kịch Bản Giao Diện Console Dự Kiến (Console UI Mockup)
+### 4.2. Kịch Bản Giao Diện Console (Đã tích hợp trong `GameController`)
+
+> [!NOTE]
+> Ngoài luồng Console bên dưới, tính năng giao dịch cũng đã có giao diện trực quan **`MODAL_TRADE`** trong [`ui/GameUI.java`](../ui/GameUI.java), cho phép hai người chơi chọn đối tác, kéo thả/chọn tài sản, tiền mặt, thẻ ra tù và xác nhận hoán đổi thông qua `TradeValidator` & `TradeExecutor`.
 
 ```text
 🛠️  --- MENU HÀNH ĐỘNG (Nam | 💰 $650) ---
@@ -459,7 +480,8 @@ Khi cài đặt mã nguồn cho tính năng Trade, các test case sau bắt bu�
 | Giai đoạn | Nhiệm vụ kỹ thuật | Các file tác động | Trạng thái |
 |:---|:---|:---|:---:|
 | **P1. Tài liệu & Đặc tả** | Soạn thảo quy ước & luật chuẩn Monopoly | `docs/Quy ước chung về giao dịch (trade).md` | ✅ Đã hoàn thành |
-| **P2. Thiết kế Domain Model** | Tạo `TradeOffer`, `TradeValidator`, `TradeValidationResult`, `TradeExecutor` | Package `ProjectOop.trade` mới | 🔲 Chuẩn bị code |
-| **P3. Helper Methods trong Domain** | Hỗ trợ kiểm tra bộ màu có nhà, kiểm tra quyền sở hữu | `PropertySquare.java`, `Player.java` | 🔲 Chuẩn bị code |
-| **P4. Tích hợp GameController** | Bổ sung mục [4] trong `handleActiveActionsMenu()` và flow nhập liệu Console | `GameController.java` | 🔲 Chuẩn bị code |
-| **P5. Bộ Test Tự Động** | Viết `TestTradeSystem.java` kiểm thử đầy đủ các kịch bản biên | `TestTradeSystem.java` | 🔲 Chuẩn bị code |
+| **P2. Thiết kế Domain Model** | Tạo `TradeOffer`, `TradeValidator`, `TradeValidationResult`, `TradeExecutor` | Package `ProjectOop.trade` (`trade/*.java`) | ✅ Đã hoàn thành |
+| **P3. Helper Methods trong Domain** | Kiểm tra bộ màu có nhà (`hasHousesInColorGroup`), lọc tài sản giao dịch (`isAssetTradable`) | `Player.java`, `TradeValidator.java` | ✅ Đã hoàn thành |
+| **P4. Tích hợp GameController** | Bổ sung mục `[4]` trong `handleActiveActionsMenu()` và luồng nhập liệu Console (`handleTradeMenu`) | `GameController.java` | ✅ Đã hoàn thành |
+| **P5. Tích hợp Giao diện Swing** | Màn hình thương lượng trực quan `MODAL_TRADE` gọi trực tiếp `TradeValidator` & `TradeExecutor` | `ui/GameUI.java` | ✅ Đã hoàn thành |
+| **P6. Bộ Test Tự Động** | Kiểm thử các kịch bản biên (`.gitignore` hiện đang bỏ qua file `Test*.java` cục bộ; dự kiến chuẩn hóa JUnit) | `TestTradeSystem.java` (local) | 🔄 Kiểm thử cục bộ / Dự kiến chuẩn hóa JUnit |
