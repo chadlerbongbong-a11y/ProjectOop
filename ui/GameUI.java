@@ -796,6 +796,31 @@ public class GameUI {
             return prop.getBaseRent() * RENT_MULTS[idx];
         }
 
+        /**
+         * Định dạng nhãn tiền thuê hiển thị thống nhất cho Đất màu, Nhà ga và Tiện ích.
+         */
+        static String formatAssetRentLabel(AssetSquare asset, Player viewer) {
+            if (asset == null) return "$0";
+            if (asset.isMortgaged()) return "$0 (Thế chấp)";
+            if (asset instanceof PropertySquare) {
+                return "$" + asset.calculateRent(viewer);
+            }
+            if (asset instanceof RailroadSquare) {
+                if (asset.getOwner() == null) return "$25–$200";
+                return "$" + asset.calculateRent(viewer);
+            }
+            if (asset instanceof UtilitySquare) {
+                Player owner = asset.getOwner();
+                if (owner == null) return "4×/10× xúc xắc";
+                int count = 0;
+                for (AssetSquare a : owner.getOwnedAssets()) {
+                    if (a instanceof UtilitySquare) count++;
+                }
+                return (count >= 2 ? "10×" : "4×") + " xúc xắc";
+            }
+            return "$" + asset.calculateRent(viewer);
+        }
+
         static String formatPropertyLevelShort(PropertySquare prop) {
             if (prop.getOwner() == null) return "Cấp 0 (Chưa sở hữu)";
             return switch (prop.getHouseLevel()) {
@@ -3230,7 +3255,7 @@ public class GameUI {
                 drawRoundedGlassPanel(g, mx + 24, my + 78, mw - 48, mh - 150, 14, new Color(24, 36, 54), new Color(70, 100, 135));
                 drawCenteredOutlinedText(g, activeP.getName() + " hiện chưa sở hữu bất động sản nào!",
                         mx + 24, my + 180, mw - 48, 42, fTitle, new Color(255, 220, 105), Color.BLACK);
-                drawCenteredOutlinedText(g, "Hãy đổ xúc xắc và dừng chân ở ô đất trống để mua & xây nhà 4 cấp.",
+                drawCenteredOutlinedText(g, "Hãy đổ xúc xắc và dừng chân ở ô đất trống để mua & xây nhà, khách sạn.",
                         mx + 24, my + 230, mw - 48, 34, fMed, new Color(185, 220, 250), Color.BLACK);
                 return;
             }
@@ -3288,7 +3313,7 @@ public class GameUI {
             g.setFont(fSmall);
             g.setColor(new Color(195, 228, 255));
             g.drawString("Vị trí: Ô #" + sel.getPosition() + "   •   Giá gốc: $" + sel.getPrice(), infoX, my + 148);
-            g.drawString("Tiền thuê thu được: $" + sel.calculateRent(activeP), infoX, my + 174);
+            g.drawString("Tiền thuê thu được: " + DemoState.formatAssetRentLabel(sel, activeP), infoX, my + 174);
             g.drawString("Thế chấp nhận: +$" + sel.getMortgageValue() + "   •   Chuộc: -$" + sel.getUnmortgageCost(), infoX, my + 200);
 
             if (sel instanceof PropertySquare prop) {
@@ -3400,7 +3425,7 @@ public class GameUI {
                 g.setColor(owner == null ? Color.LIGHT_GRAY : new Color(185, 232, 255));
                 g.drawString(ownerStr + extra, dx + 32, dy + 50);
 
-                String priceTxt = "Giá $" + asset.getPrice() + " • Thuê $" + asset.calculateRent(state.activePlayer());
+                String priceTxt = "Giá $" + asset.getPrice() + " • Thuê " + DemoState.formatAssetRentLabel(asset, state.activePlayer());
                 FontMetrics fm = g.getFontMetrics();
                 drawOutlinedText(g, priceTxt, dx + 488 - fm.stringWidth(priceTxt), dy + 40, fSmall,
                         new Color(255, 222, 95), Color.BLACK);
@@ -3668,6 +3693,11 @@ public class GameUI {
                 drawCenteredOutlinedText(g, "Giá mua: $" + asset.getPrice() + "  •  Loại: "
                         + ((sq instanceof RailroadSquare) ? "Ga Tàu Hỏa" : "Công Ty Tiện Ích"),
                         mx + 252, my + 245, 548, 36, fMed, new Color(175, 230, 255), Color.BLACK);
+                String rentRule = (sq instanceof RailroadSquare)
+                        ? "Tiền thuê theo số ga: $25 / $50 / $100 / $200"
+                        : "Tiền thuê: 4× xúc xắc (1 công ty) • 10× xúc xắc (2 công ty)";
+                drawCenteredOutlinedText(g, rentRule,
+                        mx + 252, my + 292, 548, 32, fSmall, new Color(255, 220, 120), Color.BLACK);
             }
 
             if (state.passedGoThisTurn && state.passGoRewardThisTurn > 0) {
