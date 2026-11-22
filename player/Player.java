@@ -114,17 +114,25 @@ public class Player {
         this.balance += amount;
     }
 
+    /**
+     * Trừ tiền khi thanh toán nghĩa vụ tài chính (thuế, tiền thuê, phạt thẻ bài, mua tài sản).
+     * Cho phép số dư tạm thời âm ({@code balance < 0}) để {@code GameController} phát hiện
+     * và cưỡng chế xoay vốn (thế chấp / bán nhà) hoặc tuyên bố phá sản, tránh "xóa nợ".
+     *
+     * @return {@code true} nếu sau khi trừ số dư vẫn {@code >= 0}, {@code false} nếu bị âm hoặc số tiền âm
+     */
     public boolean deductMoney(int amount) {
-        if (this.balance >= amount) {
-            this.balance -= amount;
-            return true;
+        if (amount < 0) {
+            return false;
         }
-        return false;
+        this.balance -= amount;
+        return this.balance >= 0;
     }
 
     //7.GETTER và SETTER
     public String getName() { return name; }
     public int getBalance() { return balance; }
+    public void setBalance(int balance) { this.balance = balance; }
     public int getPosition() { return position; }
     public boolean isBankrupt() { return isBankrupt; }
     public int getLastDiceRoll() { return lastDiceRoll; }
@@ -219,6 +227,20 @@ public class Player {
         for (AssetSquare asset : ownedAssets) {
             if (asset.canMortgage(this)) {
                 total += asset.getMortgageValue();
+            }
+        }
+        return total;
+    }
+
+    /**
+     * Tổng giá trị tài sản sở hữu (tiền mặt + giá trị đất / thế chấp + tiền xây nhà).
+     */
+    public int getTotalAssetValue() {
+        int total = this.balance;
+        for (AssetSquare asset : ownedAssets) {
+            total += asset.isMortgaged() ? asset.getMortgageValue() : asset.getPrice();
+            if (asset instanceof PropertySquare prop && prop.getHouseLevel() > 0) {
+                total += prop.getHouseLevel() * prop.getHouseCost();
             }
         }
         return total;

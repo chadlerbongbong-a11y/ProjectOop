@@ -23,19 +23,10 @@ public abstract class AssetSquare extends Square {
             int rent = calculateRent(p); // Gọi hàm abstract ở đây
 
             if (rent > 0) {
-                if (p.deductMoney(rent)) {
-                    // Thanh toán đủ: chuyển tiền thuê cho chủ sở hữu
-                    owner.addMoney(rent);
-                } else {
-                    // Không đủ tiền mặt: chuyển tạm toàn bộ số dư còn lại cho chủ sở hữu.
-                    // GameController.checkBankruptcy() sẽ xử lý phần còn lại:
-                    //   - Huy động tài sản (thế chấp) trước khi tuyên bố phá sản
-                    //   - Chuyển tài sản cho chủ nợ nếu không thể thanh toán
-                    //   - Gọi declareBankruptcy() và loại người chơi khỏi game
-                    // → KHÔNG setBankrupt tại đây, để GameController kiểm soát hoàn toàn
-                    owner.addMoney(p.getBalance());
-                    p.deductMoney(p.getBalance());
-                }
+                // Trừ đủ tiền thuê (cho phép số dư âm tạm thời) và chuyển đầy đủ cho chủ sở hữu.
+                // Nếu p.getBalance() < 0, GameController.resolveNegativeBalance() sẽ cưỡng chế thế chấp/bán nhà hoặc phá sản.
+                p.deductMoney(rent);
+                owner.addMoney(rent);
             }
         }
     }

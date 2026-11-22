@@ -11,15 +11,8 @@ public class TaxSquare extends Square {
     }
     @Override
     public void applyEffect(Player p) {
-        if (!p.deductMoney(taxAmount)) {
-            // Không đủ tiền mặt nộp thuế: nộp tạm toàn bộ số dư còn lại cho Ngân hàng.
-            // GameController.checkBankruptcy() sẽ xử lý phần còn lại:
-            //   - Huy động tài sản (thế chấp) trước khi tuyên bố phá sản
-            //   - Trả tài sản còn lại về Ngân hàng nếu vẫn không đủ
-            //   - Gọi declareBankruptcy() và loại người chơi khỏi game
-            // → KHÔNG setBankrupt tại đây, để GameController kiểm soát hoàn toàn
-            p.deductMoney(p.getBalance());
-        }
+        // Trừ đủ tiền thuế (cho phép số dư âm tạm thời để GameController cưỡng chế xoay vốn / phá sản)
+        p.deductMoney(taxAmount);
     }
 
     // Ham trả về tiền thuế

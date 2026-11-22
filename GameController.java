@@ -1,8 +1,10 @@
 package ProjectOop;
 
 import ProjectOop.board.Board;
+import ProjectOop.card.ActionCard;
 import ProjectOop.card.Card;
 import ProjectOop.card.CardDeck;
+import ProjectOop.card.CardType;
 import ProjectOop.dice.Dice;
 import ProjectOop.player.Player;
 import ProjectOop.square.*;
@@ -43,15 +45,86 @@ public class GameController {
     public static final int MIN_PLAYERS      = 2;
 
     // =========================================================================
+    // DTO KẾT QUẢ ĐIỀU PHỐI (CHO CẢ UI & TEST)
+    // =========================================================================
+    public record ActionResult(boolean success, String message) {}
+
+    public record DiceRollPreview(int die1, int die2, int total, boolean isDouble, boolean showExtraTurnBadge) {}
+
+    public enum RollOutcomeType {
+        NORMAL_MOVE,
+        SPEEDING_TO_JAIL,
+        JAIL_ESCAPED_DOUBLE,
+        JAIL_MANDATORY_BAIL_MOVED,
+        JAIL_BAIL_BANKRUPT,
+        JAIL_STAYED
+    }
+
+    public record RollOutcome(
+            RollOutcomeType type,
+            Player player,
+            int die1,
+            int die2,
+            int steps,
+            boolean isDouble,
+            boolean autoMortgaged,
+            boolean bankrupt,
+            boolean autoEndTurn,
+            String detailNote
+    ) {}
+
+    public enum SquareOutcomeType {
+        OFFER_BUY_ASSET,
+        OFFER_UPGRADE_PROPERTY,
+        OWN_MAX_PROPERTY,
+        OWN_SPECIAL_ASSET,
+        RENT_FREE_MORTGAGED,
+        PAID_RENT,
+        BANKRUPT_ON_RENT,
+        CARD_DRAWN,
+        CARD_EMPTY,
+        PAID_TAX,
+        BANKRUPT_ON_TAX,
+        SENT_TO_JAIL,
+        VISITING_JAIL,
+        LANDED_GO,
+        FREE_PARKING
+    }
+
+    public record SquareOutcome(
+            SquareOutcomeType type,
+            Player player,
+            Square square,
+            Player owner,
+            Card drawnCard,
+            int amount,
+            int balanceDiff,
+            boolean passedGo,
+            boolean autoMortgaged,
+            boolean bankrupt,
+            boolean needsFollowUpSquare,
+            boolean autoEndTurn,
+            String detailNote
+    ) {}
+
+    private record CardFinancialResult(boolean autoMortgaged, boolean bankrupt, String note) {}
+
+    // =========================================================================
     // FIELDS
     // =========================================================================
     private final Board         board;
     private final Dice          dice;
     private final List<Player>  players;        // Toàn bộ người chơi ban đầu
     private final List<Player>  activePlayers;  // Người chơi chưa bị loại
-    private final Scanner       scanner;
+    private final List<Card>    heldGetOutOfJailCards; // Theo dõi chính xác lá thẻ Ra tù đang giữ
+    private Scanner             scanner;
 
     private int     currentPlayerIndex;
+    private Player  currentTurnPlayer;
+    private int     turnNumber;
+    private boolean hasRolledThisTurn;
+    private boolean rolledDoubleThisRoll;
+    private boolean allowExtraTurnOnDouble;
     private boolean gameOver;
 
     // =========================================================================
@@ -66,11 +139,12 @@ public class GameController {
      * @param randomizeTurnOrder true nếu muốn ngẫu nhiên hóa thứ tự lượt đi (bốc thăm)
      */
     public GameController(List<String> playerNames, boolean randomizeTurnOrder) {
-        this.board          = new Board();
-        this.dice           = new Dice();
-        this.players        = new ArrayList<>();
-        this.activePlayers  = new ArrayList<>();
-        this.scanner        = new Scanner(System.in);
+        this.board                 = new Board();
+        this.dice                  = new Dice();
+        this.players               = new ArrayList<>();
+        this.activePlayers         = new ArrayList<>();
+        this.heldGetOutOfJailCards = new ArrayList<>();
+        this.scanner               = null;
 
         for (String name : playerNames) {
             Player p = new Player(name, STARTING_BALANCE);
@@ -83,8 +157,13 @@ public class GameController {
             System.out.println("🎲 Đã bốc thăm ngẫu nhiên thứ tự lượt chơi!");
         }
 
-        this.currentPlayerIndex = 0;
-        this.gameOver           = false;
+        this.currentPlayerIndex     = 0;
+        this.currentTurnPlayer      = activePlayers.isEmpty() ? null : activePlayers.get(0);
+        this.turnNumber             = 1;
+        this.hasRolledThisTurn      = false;
+        this.rolledDoubleThisRoll   = false;
+        this.allowExtraTurnOnDouble = true;
+        this.gameOver               = false;
     }
 
     /**
@@ -92,6 +171,15 @@ public class GameController {
      */
     public GameController(List<String> playerNames) {
         this(playerNames, false);
+    }
+
+    /**
+     * Tung cặp xúc xắc bằng {@link Dice} để phân định thứ tự lượt đi trước khi tạo ván đấu.
+     */
+    public static int[] rollTurnOrderDice() {
+        Dice orderDice = new Dice();
+        orderDice.roll();
+        return new int[]{orderDice.getDie1(), orderDice.getDie2()};
     }
 
     // =========================================================================
@@ -179,6 +267,7 @@ public class GameController {
 
         while (!gameOver && activePlayers.size() > 1) {
             Player current = activePlayers.get(currentPlayerIndex);
+            currentTurnPlayer = current;
             playTurn(current);
             checkWinCondition();
 
@@ -191,6 +280,10 @@ public class GameController {
                     if (currentPlayerIndex >= activePlayers.size()) {
                         currentPlayerIndex = 0;
                     }
+                }
+                if (!activePlayers.isEmpty()) {
+                    currentTurnPlayer = activePlayers.get(currentPlayerIndex);
+                    turnNumber++;
                 }
             }
         }
@@ -327,9 +420,8 @@ public class GameController {
                 if (jailSquare.useTicketToFree(player)) {
                     System.out.println("🎫 " + player.getName()
                             + " đã dùng thẻ ra tù miễn phí và được tự do!");
-                    // Hoàn trả 1 thẻ Get Out Of Jail Free về đáy bộ bài
-                    board.getChanceDeck().returnCard(new ProjectOop.card.ActionCard(
-                            "JAIL_FREE", ProjectOop.card.CardType.CHANCE, "Thẻ ra tù", "Đã dùng", (p, a, b) -> {}));
+                    // Hoàn trả đúng thẻ Get Out Of Jail Free về đáy bộ bài gốc
+                    returnGetOutOfJailCardToDeck();
                     handleNormalTurn(player);
                 } else {
                     System.out.println("❌ Không có thẻ ra tù. Chuyển sang thử đổ đôi...");
@@ -370,13 +462,9 @@ public class GameController {
             System.out.println("⌛ " + player.getName()
                     + " đã ở tù đủ 3 lượt! Bắt buộc nộp $" + JailSquare.BAIL_AMOUNT + " để ra tù.");
 
-            int balanceBefore = player.getBalance();
             if (!jailSquare.payBail(player)) {
-                // Không đủ tiền mặt nộp bảo lãnh: chuyển toàn bộ tiền còn lại và giải quyết nợ với Ngân hàng
-                int paid = balanceBefore;
-                player.deductMoney(player.getBalance());
-                int shortage = JailSquare.BAIL_AMOUNT - paid;
-                resolveDebtShortage(player, shortage, null);
+                player.deductMoney(JailSquare.BAIL_AMOUNT);
+                resolveNegativeBalance(player, null);
             }
 
             if (!player.isBankrupt()) {
@@ -439,7 +527,7 @@ public class GameController {
             }
 
         } else {
-            // Ô thuộc sở hữu của người khác → tính tiền thuê & trừ tiền
+            // Ô thuộc sở hữu của người khác → tính tiền thuê & trừ đủ tiền
             Player owner = asset.getOwner();
             int rent = asset.calculateRent(player);
 
@@ -448,19 +536,15 @@ public class GameController {
                 return;
             }
 
-            int balanceBefore = player.getBalance();
-            asset.applyEffect(player); // Tự động deduct và cộng cho owner
-            int rentPaid = balanceBefore - player.getBalance();
+            asset.applyEffect(player); // Trừ đủ rent và cộng cho owner (cho phép âm tạm thời)
 
             System.out.println("💸 " + player.getName() + " phải trả $" + rent + " tiền thuê cho "
                     + owner.getName() + " tại \"" + asset.getName() + "\"");
 
-            // Kiểm tra xem đã thanh toán đủ tiền thuê chưa
-            if (rentPaid < rent) {
-                int shortage = rent - rentPaid; // Phần tiền thuê còn nợ
-                System.out.println("⚠️ " + player.getName() + " không đủ tiền mặt! Đã trả $"
-                        + rentPaid + ", còn nợ $" + shortage);
-                resolveDebtShortage(player, shortage, owner);
+            if (player.getBalance() < 0) {
+                System.out.println("⚠️ " + player.getName() + " không đủ tiền mặt! Số dư tạm thời: -$"
+                        + (-player.getBalance()));
+                resolveNegativeBalance(player, owner);
             }
         }
     }
@@ -500,17 +584,14 @@ public class GameController {
 
     private void handleTaxSquare(Player player, TaxSquare taxSq) {
         int tax = taxSq.getTaxAmount();
-        int balanceBefore = player.getBalance();
+        taxSq.applyEffect(player);
 
-        taxSq.applyEffect(player); // deduct tối đa số dư hiện có
-        int taxPaid = balanceBefore - player.getBalance();
+        System.out.println("🏛️ " + player.getName() + " nộp thuế $" + tax + " cho Ngân hàng.");
 
-        System.out.println("🏛️ " + player.getName() + " nộp thuế $" + taxPaid + " cho Ngân hàng.");
-
-        if (taxPaid < tax) {
-            int shortage = tax - taxPaid;
-            System.out.println("⚠️ " + player.getName() + " không đủ tiền mặt nộp thuế! Còn thiếu $" + shortage);
-            resolveDebtShortage(player, shortage, null); // nợ Ngân hàng (creditor = null)
+        if (player.getBalance() < 0) {
+            System.out.println("⚠️ " + player.getName() + " không đủ tiền mặt nộp thuế! Số dư tạm thời: -$"
+                    + (-player.getBalance()));
+            resolveNegativeBalance(player, null); // nợ Ngân hàng (creditor = null)
         }
     }
 
@@ -519,7 +600,6 @@ public class GameController {
     // -------------------------------------------------------------------------
 
     private void handleCardSquare(Player player, CardSquare cardSq) {
-        int balanceBefore = player.getBalance();
         int posBefore = player.getPosition();
 
         Card drawnCard = cardSq.applyEffect(player, activePlayers, board);
@@ -533,11 +613,12 @@ public class GameController {
         System.out.println("   📄 Chi tiết: " + drawnCard.getDescription());
 
         if (drawnCard.isKeptByPlayer()) {
+            heldGetOutOfJailCards.add(drawnCard);
             System.out.println("   🎫 " + player.getName() + " đã giữ lại lá bài này trong túi đồ!");
         }
 
-        // BƯỚC 1: XỬ LÝ NỢ / PHÁ SẢN NẾU THẺ BÀI YÊU CẦU NỘP TIỀN HOẶC TRỪ TIỀN
-        handleCardFinancialShortage(player, drawnCard, balanceBefore);
+        // BƯỚC 1: KIỂM TRA SỐ DƯ ÂM & CƯỠNG CHẾ XOAY VỐN / PHÁ SẢN SAU HIỆU ỨNG THẺ BÀI
+        handleCardFinancialShortage(player, drawnCard);
 
         // Nếu người chơi bị phá sản do hiệu ứng thẻ bài, dừng lượt ngay lập tức
         if (player.isBankrupt()) {
@@ -560,6 +641,25 @@ public class GameController {
     }
 
     /**
+     * Hoàn trả 1 lá thẻ Ra Tù Miễn Phí về đáy bộ bài gốc (Cơ Hội hoặc Khí Vận).
+     */
+    private void returnGetOutOfJailCardToDeck() {
+        if (!heldGetOutOfJailCards.isEmpty()) {
+            Card card = heldGetOutOfJailCards.remove(0);
+            if (card.getCardType() == CardType.COMMUNITY_CHEST) {
+                board.getCommunityChestDeck().returnCard(card);
+            } else {
+                board.getChanceDeck().returnCard(card);
+            }
+        } else {
+            board.getChanceDeck().returnCard(new ActionCard(
+                    "JAIL_FREE", CardType.CHANCE, "Thẻ ra tù miễn phí",
+                    "Thẻ này được giữ lại cho đến khi cần dùng hoặc bán lại.",
+                    (p, a, b) -> p.addOutOfJailTicket(), true));
+        }
+    }
+
+    /**
      * Kiểm tra xem lá bài có phải là thẻ di chuyển kèm tiền thuê đặc biệt (CH_04, CH_05, CH_06)
      * và ô dừng chân đã có chủ sở hữu khác hay không (tiền thuê đã được khấu trừ trong thẻ bài).
      */
@@ -576,156 +676,98 @@ public class GameController {
     }
 
     /**
-     * Kiểm tra và kích hoạt quy trình giải quyết nợ / phá sản (resolveDebtShortage)
-     * khi người chơi rút trúng các thẻ bài phạt tiền hoặc thanh toán tiền thuê/chi phí.
+     * Kiểm tra số dư âm sau khi thực thi thẻ bài và kích hoạt quy trình xoay vốn / phá sản
+     * cho đúng chủ nợ (Ngân hàng, chủ đất ở CH_04..CH_06, từng người chơi ở CH_16 hoặc CC_09).
      */
-    private void handleCardFinancialShortage(Player player, Card card, int balanceBefore) {
+    private CardFinancialResult handleCardFinancialShortage(Player player, Card card) {
         if (card == null || player.isBankrupt()) {
-            return;
+            return new CardFinancialResult(false, player != null && player.isBankrupt(), "");
         }
 
         String id = card.getId();
 
-        // Nhóm 1: Thẻ nộp phạt / chi phí cho Ngân hàng (creditor = null)
-        int bankCost = 0;
-        String costReason = "";
-
-        switch (id) {
-            case "CH_13" -> {
-                bankCost = 15;
-                costReason = "Phạt vi phạm giao thông";
-            }
-            case "CC_03" -> {
-                bankCost = 50;
-                costReason = "Viện phí bác sĩ";
-            }
-            case "CC_11" -> {
-                bankCost = 100;
-                costReason = "Viện phí bệnh viện";
-            }
-            case "CC_12" -> {
-                bankCost = 50;
-                costReason = "Nộp học phí";
-            }
-            case "CH_12" -> {
-                bankCost = CardDeck.calculateRepairCost(player, 25, 100);
-                costReason = "Sửa chữa bất động sản";
-            }
-            case "CC_14" -> {
-                bankCost = CardDeck.calculateRepairCost(player, 40, 115);
-                costReason = "Thuế bảo trì đường phố";
-            }
-            default -> {}
-        }
-
-        if (bankCost > 0) {
-            int paid = balanceBefore - player.getBalance();
-            if (paid < bankCost) {
-                // Tiền mặt chưa thanh toán đủ: khấu trừ nốt toàn bộ số dư còn lại (nếu có)
-                int remainingCash = player.getBalance();
-                player.deductMoney(remainingCash);
-                paid += remainingCash;
-                int shortage = bankCost - paid;
-
-                System.out.println("🏛️ " + player.getName() + " nộp phạt $" + paid
-                        + " cho Ngân hàng (" + costReason + ").");
-                if (shortage > 0) {
-                    System.out.println("⚠️ " + player.getName() + " không đủ tiền mặt! Còn thiếu $" + shortage);
-                    resolveDebtShortage(player, shortage, null);
-                }
-            } else {
-                System.out.println("🏛️ " + player.getName() + " đã nộp $" + paid
-                        + " cho Ngân hàng (" + costReason + ").");
-            }
-            return;
-        }
-
-        // Nhóm 2: Thẻ CH_16 (Chủ tịch HĐQT: Trả mỗi người chơi khác $50)
+        // Nhóm 1: Thẻ CH_16 (Chủ tịch HĐQT: Trả mỗi người chơi khác $50)
         if ("CH_16".equals(id)) {
-            handleChairmanPayout(player, balanceBefore);
-            return;
+            if (player.getBalance() < 0) {
+                return resolveChairmanNegativeBalance(player);
+            }
+            return new CardFinancialResult(false, false, "");
         }
 
-        // Nhóm 3: Thẻ di chuyển có tiền thuê đặc biệt (CH_04, CH_05, CH_06) khi ô đã có chủ
+        // Nhóm 2: Thẻ CC_09 (Sinh nhật: Thu mỗi người chơi khác $10 — kiểm tra người bị âm tiền)
+        if ("CC_09".equals(id)) {
+            boolean anyRaised = false;
+            List<String> notes = new ArrayList<>();
+            for (Player other : new ArrayList<>(activePlayers)) {
+                if (other != player && !other.isBankrupt() && other.getBalance() < 0) {
+                    boolean bkr = resolveNegativeBalance(other, player);
+                    anyRaised = true;
+                    notes.add(bkr ? (other.getName() + " PHÁ SẢN") : (other.getName() + " đã thế chấp/bán nhà trả $10"));
+                }
+            }
+            return new CardFinancialResult(anyRaised, false, String.join("; ", notes));
+        }
+
+        // Nhóm 3: Thẻ di chuyển kèm tiền thuê đặc biệt (CH_04, CH_05, CH_06) khi ô đã có chủ
         if ("CH_04".equals(id) || "CH_05".equals(id) || "CH_06".equals(id)) {
             Square targetSq = board.getSquare(player.getPosition());
             if (targetSq instanceof AssetSquare asset) {
                 Player owner = asset.getOwner();
                 if (owner != null && owner != player && !asset.isMortgaged()) {
-                    int expectedRent;
-                    if ("CH_04".equals(id)) {
-                        int roll = player.getLastDiceRoll() > 0 ? player.getLastDiceRoll() : 7;
-                        expectedRent = roll * 10;
-                    } else if (asset instanceof RailroadSquare rr) {
-                        expectedRent = rr.calculateRent(player) * 2;
-                    } else {
-                        expectedRent = asset.calculateRent(player);
+                    if (player.getBalance() < 0) {
+                        boolean bankrupt = resolveNegativeBalance(player, owner);
+                        return new CardFinancialResult(!bankrupt, bankrupt,
+                                bankrupt ? (player.getName() + " PHÁ SẢN khi trả tiền thuê đặc biệt cho " + owner.getName() + "!")
+                                         : ("Đã tự động thế chấp / bán nhà để trả cho " + owner.getName()));
                     }
-
-                    int paid = balanceBefore - player.getBalance();
-                    System.out.println("💸 " + player.getName() + " phải trả $" + expectedRent
-                            + " tiền thuê đặc biệt cho " + owner.getName() + " tại \"" + asset.getName() + "\"");
-
-                    if (paid < expectedRent) {
-                        int shortage = expectedRent - paid;
-                        System.out.println("⚠️ " + player.getName() + " không đủ tiền mặt! Đã trả $"
-                                + paid + ", còn thiếu $" + shortage);
-                        resolveDebtShortage(player, shortage, owner);
-                    }
+                    return new CardFinancialResult(false, false, "");
                 }
             }
         }
+
+        // Nhóm 4: Mọi thẻ phạt / sửa chữa / viện phí / học phí cho Ngân hàng (creditor = null)
+        if (player.getBalance() < 0) {
+            boolean bankrupt = resolveNegativeBalance(player, null);
+            return new CardFinancialResult(!bankrupt, bankrupt,
+                    bankrupt ? (player.getName() + " PHÁ SẢN vì không đủ tiền nộp phạt cho Ngân hàng!")
+                             : ("Đã tự động thế chấp / bán nhà để nộp đủ cho Ngân hàng"));
+        }
+        return new CardFinancialResult(false, false, "");
     }
 
     /**
-     * Xử lý thanh toán cho thẻ CH_16 (Chủ tịch HĐQT: Trả mỗi người chơi khác $50).
-     * Kiểm tra từng người nhận, nếu thiếu tiền kích hoạt resolveDebtShortage với chủ nợ tương ứng.
+     * Xử lý khi người chơi bị âm số dư do thẻ CH_16 (Chủ tịch HĐQT: Trả mỗi người $50).
+     * Xoay vốn (thế chấp/bán nhà) trước; nếu vẫn âm thì thu hồi phần chưa thanh toán theo chiều ngược và tuyên bố phá sản.
      */
-    private void handleChairmanPayout(Player player, int balanceBefore) {
+    private CardFinancialResult resolveChairmanNegativeBalance(Player debtor) {
         final int AMOUNT_PER_PERSON = 50;
+        raiseFundsToCoverNegativeBalance(debtor);
+
+        if (debtor.getBalance() >= 0) {
+            System.out.println("✅ " + debtor.getName() + " đã huy động đủ tiền trả thưởng Chủ tịch HĐQT!");
+            return new CardFinancialResult(true, false, "Đã tự động thế chấp / bán nhà để trả thưởng Chủ tịch HĐQT");
+        }
+
         List<Player> others = new ArrayList<>();
         for (Player p : activePlayers) {
-            if (p != player && !p.isBankrupt()) {
+            if (p != debtor && !p.isBankrupt()) {
                 others.add(p);
             }
         }
 
-        if (others.isEmpty()) {
-            return;
-        }
-
-        // Số tiền đã được trừ trong lambda (nếu có người chơi đã được trả đủ $50)
-        int alreadyPaid = balanceBefore - player.getBalance();
-        int fullyPaidRecipients = alreadyPaid / AMOUNT_PER_PERSON;
-
-        for (int i = 0; i < others.size(); i++) {
-            if (player.isBankrupt()) {
-                break;
-            }
-
+        int remaining = -debtor.getBalance();
+        Player lastCreditor = others.isEmpty() ? null : others.get(others.size() - 1);
+        for (int i = others.size() - 1; i >= 0 && remaining > 0; i--) {
             Player recipient = others.get(i);
-            if (i < fullyPaidRecipients) {
-                System.out.println("💸 " + player.getName() + " đã trả $" + AMOUNT_PER_PERSON
-                        + " cho " + recipient.getName() + " (Chủ tịch HĐQT).");
-            } else {
-                // Người nhận này chưa được thanh toán đủ:
-                int currentBalance = player.getBalance();
-                int cashToPay = Math.min(currentBalance, AMOUNT_PER_PERSON);
-                if (cashToPay > 0) {
-                    player.deductMoney(cashToPay);
-                    recipient.addMoney(cashToPay);
-                }
-                int shortage = AMOUNT_PER_PERSON - cashToPay;
-                if (shortage > 0) {
-                    System.out.println("⚠️ " + player.getName() + " không đủ tiền mặt trả $" + AMOUNT_PER_PERSON
-                            + " cho " + recipient.getName() + "! Đã trả $" + cashToPay + ", còn thiếu $" + shortage);
-                    resolveDebtShortage(player, shortage, recipient);
-                } else {
-                    System.out.println("💸 " + player.getName() + " đã trả $" + AMOUNT_PER_PERSON
-                            + " cho " + recipient.getName() + " (Chủ tịch HĐQT).");
-                }
-            }
+            int clawback = Math.min(remaining, AMOUNT_PER_PERSON);
+            recipient.deductMoney(clawback);
+            remaining -= clawback;
+            lastCreditor = recipient;
         }
+
+        declareBankruptcy(debtor, lastCreditor);
+        return new CardFinancialResult(false, true,
+                debtor.getName() + " PHÁ SẢN khi trả thưởng Chủ tịch HĐQT!");
     }
 
     // -------------------------------------------------------------------------
@@ -1167,43 +1209,55 @@ public class GameController {
     // =========================================================================
 
     /**
-     * Giải quyết khoản nợ còn thiếu (shortage) sau khi người chơi đã dùng hết tiền mặt.
+     * Giải quyết khi số dư người chơi bị âm ({@code debtor.getBalance() < 0}):
      * <ol>
-     *   <li>Tiến hành thế chấp cưỡng chế các tài sản chưa thế chấp.</li>
-     *   <li>Nếu gom đủ tiền trả nợ → thanh toán nốt cho chủ nợ và thoát phá sản.</li>
-     *   <li>Nếu gom hết tài sản mà vẫn không đủ → tuyên bố PHÁ SẢN.</li>
+     *   <li>Cưỡng chế thế chấp tài sản chưa thế chấp và bán nhà đều tay cho đến khi số dư &gt;= 0.</li>
+     *   <li>Nếu gom đủ → trả nợ thành công.</li>
+     *   <li>Nếu vẫn âm → hoàn trả phần chưa thu được cho chủ nợ (nếu có) và tuyên bố PHÁ SẢN.</li>
      * </ol>
      *
-     * @param debtor   người chơi mắc nợ
-     * @param shortage số tiền còn thiếu
+     * @param debtor   người chơi đang bị âm tiền
      * @param creditor chủ nợ (người chơi khác hoặc null nếu là Ngân hàng)
-     * @return true nếu người chơi bị loại do phá sản, false nếu thoát nợ thành công
+     * @return true nếu người chơi bị loại do phá sản, false nếu xoay vốn thoát nợ thành công
      */
-    public boolean resolveDebtShortage(Player debtor, int shortage, Player creditor) {
-        if (shortage <= 0) {
+    public boolean resolveNegativeBalance(Player debtor, Player creditor) {
+        if (debtor == null || debtor.isBankrupt() || debtor.getBalance() >= 0) {
             return false;
         }
 
+        int deficit = -debtor.getBalance();
         System.out.println("\n🆘 [HUY ĐỘNG TÀI SẢN] " + debtor.getName()
-                + " cần gom $" + shortage + " để thanh toán khoản nợ!");
+                + " đang âm $" + deficit + " — bắt buộc xoay vốn để thanh toán!");
 
-        // Bước 1: Tự động thế chấp các tài sản chưa thế chấp
-        forceMortgageToPayDebt(debtor, shortage);
+        raiseFundsToCoverNegativeBalance(debtor);
 
-        // Bước 2: Kiểm tra lại khả năng thanh toán sau thế chấp
-        if (debtor.getBalance() >= shortage) {
-            debtor.deductMoney(shortage);
-            if (creditor != null) {
-                creditor.addMoney(shortage);
-            }
-            System.out.println("✅ " + debtor.getName() + " đã huy động đủ tiền để trả khoản nợ $"
-                    + shortage + "! (Số dư hiện tại: $" + debtor.getBalance() + ")");
-            return false; // Thoát hiểm thành công
+        if (debtor.getBalance() >= 0) {
+            System.out.println("✅ " + debtor.getName() + " đã huy động đủ tiền trả nợ! (Số dư hiện tại: $"
+                    + debtor.getBalance() + ")");
+            return false;
         }
 
-        // Bước 3: Không thể trả nổi dù đã thế chấp hết mọi thứ → PHÁ SẢN
+        int uncollectible = -debtor.getBalance();
+        if (creditor != null) {
+            creditor.deductMoney(uncollectible);
+        }
         declareBankruptcy(debtor, creditor);
         return true;
+    }
+
+    /**
+     * Giải quyết khoản nợ còn thiếu (shortage) theo giao diện cũ: trừ toàn bộ phần thiếu
+     * để kích hoạt quy trình xoay vốn / phá sản thống nhất qua {@link #resolveNegativeBalance}.
+     */
+    public boolean resolveDebtShortage(Player debtor, int shortage, Player creditor) {
+        if (shortage <= 0 || debtor == null || debtor.isBankrupt()) {
+            return false;
+        }
+        debtor.deductMoney(shortage);
+        if (creditor != null) {
+            creditor.addMoney(shortage);
+        }
+        return resolveNegativeBalance(debtor, creditor);
     }
 
     /**
@@ -1214,23 +1268,56 @@ public class GameController {
     }
 
     /**
-     * Tự động thế chấp các tài sản hợp lệ của {@code debtor} cho đến khi gom đủ số tiền còn thiếu.
+     * Tự động thế chấp và bán nhà (nếu cần) của {@code debtor} cho đến khi số dư {@code >= 0}.
      */
-    private void forceMortgageToPayDebt(Player debtor, int shortage) {
-        int needed = shortage;
-        List<AssetSquare> assets = new ArrayList<>(debtor.getOwnedAssets());
+    private boolean raiseFundsToCoverNegativeBalance(Player debtor) {
+        if (debtor == null || debtor.getBalance() >= 0) {
+            return false;
+        }
+        boolean raisedAny = false;
 
-        for (AssetSquare asset : assets) {
-            if (debtor.getBalance() >= needed) {
-                break;
-            }
-            if (asset.canMortgage(debtor)) {
-                asset.mortgage(debtor);
+        // Bước 1: Thế chấp các tài sản chưa có nhà / không chung bộ màu có nhà
+        for (AssetSquare asset : new ArrayList<>(debtor.getOwnedAssets())) {
+            if (debtor.getBalance() >= 0) break;
+            if (asset.canMortgage(debtor) && asset.mortgage(debtor)) {
+                raisedAny = true;
                 System.out.println("🏦 " + debtor.getName() + " thế chấp \"" + asset.getName()
                         + "\" → nhận được $" + asset.getMortgageValue()
                         + " từ Ngân hàng. (Số dư hiện tại: $" + debtor.getBalance() + ")");
             }
         }
+
+        // Bước 2: Nếu vẫn âm, bán bớt nhà/khách sạn đều tay (hoàn 50% chi phí xây)
+        boolean soldInPass = true;
+        while (debtor.getBalance() < 0 && soldInPass) {
+            soldInPass = false;
+            for (AssetSquare asset : new ArrayList<>(debtor.getOwnedAssets())) {
+                if (debtor.getBalance() >= 0) break;
+                if (asset instanceof PropertySquare prop && prop.canSellHouse(debtor)) {
+                    if (prop.sellHouse(debtor)) {
+                        raisedAny = true;
+                        soldInPass = true;
+                        System.out.println("🏚️ " + debtor.getName() + " bán 1 cấp nhà tại \"" + prop.getName()
+                                + "\" (+$" + prop.getSellHouseRefund() + "). (Số dư hiện tại: $" + debtor.getBalance() + ")");
+                    }
+                }
+            }
+        }
+
+        // Bước 3: Sau khi bán hết nhà, thế chấp nốt các lô đất vừa mở khóa
+        if (debtor.getBalance() < 0) {
+            for (AssetSquare asset : new ArrayList<>(debtor.getOwnedAssets())) {
+                if (debtor.getBalance() >= 0) break;
+                if (asset.canMortgage(debtor) && asset.mortgage(debtor)) {
+                    raisedAny = true;
+                    System.out.println("🏦 " + debtor.getName() + " thế chấp \"" + asset.getName()
+                            + "\" → nhận được $" + asset.getMortgageValue()
+                            + " từ Ngân hàng. (Số dư hiện tại: $" + debtor.getBalance() + ")");
+                }
+            }
+        }
+
+        return raisedAny;
     }
 
     /**
@@ -1250,13 +1337,15 @@ public class GameController {
             returnAssetsToBank(debtor);
 
         } else {
+            int transferableCash = Math.max(0, debtor.getBalance());
             // Trường hợp 2: Phá sản vì nợ người chơi khác (tiền thuê đất, thuê ga...)
-            System.out.println("🤝 Toàn bộ tiền mặt ($" + debtor.getBalance()
+            System.out.println("🤝 Toàn bộ tiền mặt ($" + transferableCash
                     + ") và tài sản của " + debtor.getName()
                     + " được chuyển giao trọn gói cho " + creditor.getName() + ".");
 
-            // Chuyển toàn bộ tiền mặt còn lại cho chủ nợ
-            creditor.addMoney(debtor.getBalance());
+            if (transferableCash > 0) {
+                creditor.addMoney(transferableCash);
+            }
 
             // Chuyển giao toàn bộ tài sản cho chủ nợ
             transferAssets(debtor, creditor);
@@ -1269,11 +1358,14 @@ public class GameController {
         }
 
         // Đặt số dư về 0 và kích hoạt trạng thái phá sản
-        debtor.deductMoney(debtor.getBalance());
+        debtor.setBalance(0);
         debtor.setBankrupt(true);
 
         // Loại người chơi khỏi danh sách thi đấu
         activePlayers.remove(debtor);
+        if (currentTurnPlayer != null && activePlayers.contains(currentTurnPlayer)) {
+            currentPlayerIndex = activePlayers.indexOf(currentTurnPlayer);
+        }
 
         System.out.println("👤 " + debtor.getName() + " đã bị loại khỏi ván chơi!");
         System.out.println("👥 Số người chơi còn lại trên bàn cờ: " + activePlayers.size());
@@ -1310,10 +1402,11 @@ public class GameController {
     // §7  ĐIỀU KIỆN THẮNG & KẾT THÚC
     // =========================================================================
 
-    private void checkWinCondition() {
+    public boolean checkWinCondition() {
         if (activePlayers.size() <= 1) {
             gameOver = true;
         }
+        return gameOver;
     }
 
     private void announceWinner() {
@@ -1335,9 +1428,17 @@ public class GameController {
     // HELPERS — I/O VÀ HIỂN THỊ
     // =========================================================================
 
+    private Scanner getScanner() {
+        if (scanner == null) {
+            scanner = new Scanner(System.in);
+        }
+        return scanner;
+    }
+
     private String readLine() {
-        if (scanner.hasNextLine()) {
-            return scanner.nextLine();
+        Scanner sc = getScanner();
+        if (sc.hasNextLine()) {
+            return sc.nextLine();
         }
         return ""; // Fallback an toàn nếu hết stream
     }
@@ -1376,6 +1477,399 @@ public class GameController {
                     + " | 🏠 " + p.getOwnedAssets().size() + " tài sản");
         }
         System.out.println();
+    }
+
+    // =========================================================================
+    // §8  API ĐIỀU PHỐI STEP-BY-STEP THEO MÔ HÌNH MVC (DÙNG CHO SWING UI)
+    // =========================================================================
+
+    public Player getCurrentPlayer() {
+        return currentTurnPlayer;
+    }
+
+    public int getTurnNumber() {
+        return turnNumber;
+    }
+
+    public Player getWinner() {
+        if (activePlayers.size() == 1) {
+            return activePlayers.get(0);
+        }
+        for (Player p : players) {
+            if (!p.isBankrupt()) {
+                return p;
+            }
+        }
+        return null;
+    }
+
+    public boolean canRollAgain() {
+        return rolledDoubleThisRoll
+                && allowExtraTurnOnDouble
+                && currentTurnPlayer != null
+                && !currentTurnPlayer.isInJail()
+                && !currentTurnPlayer.isBankrupt()
+                && !gameOver;
+    }
+
+    public boolean hasCompletedRollThisTurn() {
+        return hasRolledThisTurn && !canRollAgain();
+    }
+
+    public boolean isAssetTradable(Player owner, AssetSquare asset) {
+        return TradeValidator.isAssetTradable(owner, asset);
+    }
+
+    public TradeValidationResult validateTrade(TradeOffer offer) {
+        return TradeValidator.validate(offer);
+    }
+
+    /**
+     * Người chơi đang ở tù nộp $50 tiền bảo lãnh để tự do trước khi tung xúc xắc.
+     */
+    public ActionResult payJailBail() {
+        if (currentTurnPlayer == null || !currentTurnPlayer.isInJail()) {
+            return new ActionResult(false, "Người chơi hiện không ở trong tù.");
+        }
+        JailSquare jailSq = (JailSquare) board.getSquare(JailSquare.JAIL_POSITION);
+        if (jailSq.payBail(currentTurnPlayer)) {
+            dice.resetConsecutiveDoubles();
+            allowExtraTurnOnDouble = true;
+            rolledDoubleThisRoll = false;
+            return new ActionResult(true, currentTurnPlayer.getName() + " đã nộp $" + JailSquare.BAIL_AMOUNT + " bảo lãnh ra tù.");
+        }
+        return new ActionResult(false, "Không đủ $" + JailSquare.BAIL_AMOUNT + "! Hãy bán nhà/thế chấp hoặc thử Cách 3.");
+    }
+
+    /**
+     * Người chơi đang ở tù sử dụng Thẻ Ra Tù Miễn Phí trước khi tung xúc xắc.
+     */
+    public ActionResult useJailFreeCard() {
+        if (currentTurnPlayer == null || !currentTurnPlayer.isInJail()) {
+            return new ActionResult(false, "Người chơi hiện không ở trong tù.");
+        }
+        JailSquare jailSq = (JailSquare) board.getSquare(JailSquare.JAIL_POSITION);
+        if (currentTurnPlayer.getOutOfJailTicket() > 0 && jailSq.useTicketToFree(currentTurnPlayer)) {
+            returnGetOutOfJailCardToDeck();
+            dice.resetConsecutiveDoubles();
+            allowExtraTurnOnDouble = true;
+            rolledDoubleThisRoll = false;
+            return new ActionResult(true, currentTurnPlayer.getName() + " đã dùng Thẻ Ra Tù miễn phí.");
+        }
+        return new ActionResult(false, "Chưa có Thẻ Ra Tù! Có thể mua từ người khác qua Giao Dịch.");
+    }
+
+    /**
+     * Tung xúc xắc cho lượt hiện tại qua {@link Dice#roll()} để UI hiển thị hiệu ứng xoay.
+     */
+    public DiceRollPreview rollDiceForTurn() {
+        dice.roll();
+        boolean willShowExtra = dice.isDouble()
+                && currentTurnPlayer != null
+                && !currentTurnPlayer.isInJail()
+                && (currentTurnPlayer.getConsecutiveDoubles() + 1 < Player.MAX_CONSECUTIVE_DOUBLES);
+        return new DiceRollPreview(dice.getDie1(), dice.getDie2(), dice.getTotal(), dice.isDouble(), willShowExtra);
+    }
+
+    /**
+     * Áp dụng luật tung xúc xắc sau khi animation xúc xắc hoàn tất (ở tù / speeding / di chuyển).
+     */
+    public RollOutcome resolveRolledDice() {
+        Player p = currentTurnPlayer;
+        int d1 = dice.getDie1();
+        int d2 = dice.getDie2();
+        int steps = dice.getTotal();
+        boolean isDbl = dice.isDouble();
+
+        if (p.isInJail()) {
+            JailSquare jailSq = (JailSquare) board.getSquare(JailSquare.JAIL_POSITION);
+            p.setTurnsInJail(p.getTurnsInJail() + 1);
+            p.setLastDiceRoll(steps);
+
+            if (isDbl) {
+                p.releaseFromJail();
+                dice.resetConsecutiveDoubles();
+                allowExtraTurnOnDouble = false;
+                rolledDoubleThisRoll = false;
+                hasRolledThisTurn = true;
+                return new RollOutcome(RollOutcomeType.JAIL_ESCAPED_DOUBLE, p, d1, d2, steps, true,
+                        false, false, false, "");
+            }
+
+            if (p.getTurnsInJail() >= 3) {
+                boolean autoRaised = false;
+                boolean bankrupt = false;
+                if (!jailSq.payBail(p)) {
+                    p.deductMoney(JailSquare.BAIL_AMOUNT);
+                    autoRaised = true;
+                    bankrupt = resolveNegativeBalance(p, null);
+                    checkWinCondition();
+                }
+                allowExtraTurnOnDouble = false;
+                rolledDoubleThisRoll = false;
+                hasRolledThisTurn = true;
+
+                if (bankrupt || p.isBankrupt()) {
+                    return new RollOutcome(RollOutcomeType.JAIL_BAIL_BANKRUPT, p, d1, d2, steps, false,
+                            false, true, true, "");
+                }
+                p.releaseFromJail();
+                return new RollOutcome(RollOutcomeType.JAIL_MANDATORY_BAIL_MOVED, p, d1, d2, steps, false,
+                        autoRaised, false, false,
+                        autoRaised ? "Đã tự động thế chấp / bán nhà để nộp phạt bảo lãnh $" + JailSquare.BAIL_AMOUNT + "." : "");
+            }
+
+            allowExtraTurnOnDouble = false;
+            rolledDoubleThisRoll = false;
+            hasRolledThisTurn = true;
+            return new RollOutcome(RollOutcomeType.JAIL_STAYED, p, d1, d2, steps, false,
+                    false, false, true, "");
+        }
+
+        // Trường hợp bình thường: kiểm tra Speeding (đổ đôi 3 lần liên tiếp)
+        boolean speeding = p.handleDiceRoll(dice);
+        if (speeding) {
+            allowExtraTurnOnDouble = false;
+            rolledDoubleThisRoll = false;
+            hasRolledThisTurn = true;
+            return new RollOutcome(RollOutcomeType.SPEEDING_TO_JAIL, p, d1, d2, steps, isDbl,
+                    false, false, true, "");
+        }
+
+        allowExtraTurnOnDouble = true;
+        rolledDoubleThisRoll = isDbl;
+        hasRolledThisTurn = true;
+        return new RollOutcome(RollOutcomeType.NORMAL_MOVE, p, d1, d2, steps, isDbl,
+                false, false, false, "");
+    }
+
+    /**
+     * Di chuyển người chơi hiện tại tiến 1 bước qua {@link Player#move(int)}.
+     *
+     * @return true nếu người chơi vừa bước qua / đáp vào ô GO (vị trí 0)
+     */
+    public boolean advanceCurrentPlayerOneStep() {
+        if (currentTurnPlayer == null) {
+            return false;
+        }
+        currentTurnPlayer.move(1);
+        return currentTurnPlayer.getPosition() == 0;
+    }
+
+    /**
+     * Xử lý hiệu ứng ô cờ hiện tại mà người chơi đang đứng.
+     */
+    public SquareOutcome resolveCurrentSquare() {
+        Player p = currentTurnPlayer;
+        Square sq = board.getSquare(p.getPosition());
+
+        if (sq instanceof AssetSquare asset) {
+            Player owner = asset.getOwner();
+            if (owner == null) {
+                return new SquareOutcome(SquareOutcomeType.OFFER_BUY_ASSET, p, sq, null, null,
+                        asset.getPrice(), 0, false, false, false, false, false, "");
+            }
+            if (owner == p) {
+                if (asset instanceof PropertySquare prop) {
+                    if (prop.getHouseLevel() < 5) {
+                        return new SquareOutcome(SquareOutcomeType.OFFER_UPGRADE_PROPERTY, p, sq, p, null,
+                                prop.getHouseCost(), 0, false, false, false, false, false, "");
+                    }
+                    return new SquareOutcome(SquareOutcomeType.OWN_MAX_PROPERTY, p, sq, p, null,
+                            prop.calculateRent(p), 0, false, false, false, false, false, "");
+                }
+                return new SquareOutcome(SquareOutcomeType.OWN_SPECIAL_ASSET, p, sq, p, null,
+                        0, 0, false, false, false, false, false, "");
+            }
+
+            if (asset.isMortgaged()) {
+                return new SquareOutcome(SquareOutcomeType.RENT_FREE_MORTGAGED, p, sq, owner, null,
+                        0, 0, false, false, false, false, false, "");
+            }
+
+            int rent = asset.calculateRent(p);
+            int before = p.getBalance();
+            asset.applyEffect(p);
+            boolean autoRaised = false;
+            boolean bankrupt = false;
+            if (p.getBalance() < 0) {
+                autoRaised = true;
+                bankrupt = resolveNegativeBalance(p, owner);
+            }
+            checkWinCondition();
+            if (bankrupt || p.isBankrupt()) {
+                allowExtraTurnOnDouble = false;
+                rolledDoubleThisRoll = false;
+                return new SquareOutcome(SquareOutcomeType.BANKRUPT_ON_RENT, p, sq, owner, null,
+                        rent, -before, false, false, true, false, true, "");
+            }
+            return new SquareOutcome(SquareOutcomeType.PAID_RENT, p, sq, owner, null,
+                    rent, p.getBalance() - before, false, autoRaised, false, false, false,
+                    autoRaised ? "Đã tự động thế chấp / bán nhà để thanh toán đủ" : "");
+        }
+
+        if (sq instanceof CardSquare cardSq) {
+            int posBefore = p.getPosition();
+            int balBefore = p.getBalance();
+            Card drawn = cardSq.applyEffect(p, activePlayers, board);
+
+            if (drawn == null) {
+                return new SquareOutcome(SquareOutcomeType.CARD_EMPTY, p, sq, null, null,
+                        0, 0, false, false, false, false, false, "");
+            }
+            if (drawn.isKeptByPlayer()) {
+                heldGetOutOfJailCards.add(drawn);
+            }
+
+            boolean passedGoByCard = !p.isInJail()
+                    && !"CH_08".equals(drawn.getId())
+                    && !"CH_09".equals(drawn.getId())
+                    && p.getPosition() < posBefore;
+
+            CardFinancialResult fin = handleCardFinancialShortage(p, drawn);
+            checkWinCondition();
+
+            boolean specialRentHandled = isSpecialRentHandled(drawn, board.getSquare(p.getPosition()), p);
+            boolean needsFollowUp = !p.isBankrupt() && !p.isInJail() && p.getPosition() != posBefore && !specialRentHandled;
+            boolean autoEnd = p.isBankrupt() || p.isInJail();
+            if (autoEnd) {
+                allowExtraTurnOnDouble = false;
+                rolledDoubleThisRoll = false;
+            }
+
+            return new SquareOutcome(SquareOutcomeType.CARD_DRAWN, p, sq, null, drawn,
+                    0, p.getBalance() - balBefore, passedGoByCard, fin.autoMortgaged(),
+                    fin.bankrupt() || p.isBankrupt(), needsFollowUp, autoEnd, fin.note());
+        }
+
+        if (sq instanceof TaxSquare taxSq) {
+            int tax = taxSq.getTaxAmount();
+            int before = p.getBalance();
+            taxSq.applyEffect(p);
+            boolean autoRaised = false;
+            boolean bankrupt = false;
+            if (p.getBalance() < 0) {
+                autoRaised = true;
+                bankrupt = resolveNegativeBalance(p, null);
+            }
+            checkWinCondition();
+            if (bankrupt || p.isBankrupt()) {
+                allowExtraTurnOnDouble = false;
+                rolledDoubleThisRoll = false;
+                return new SquareOutcome(SquareOutcomeType.BANKRUPT_ON_TAX, p, sq, null, null,
+                        tax, -before, false, false, true, false, true, "");
+            }
+            return new SquareOutcome(SquareOutcomeType.PAID_TAX, p, sq, null, null,
+                    tax, p.getBalance() - before, false, autoRaised, false, false, false,
+                    autoRaised ? "Đã tự động thế chấp / bán nhà để trả nợ" : "");
+        }
+
+        if (sq instanceof JailSquare jailSq) {
+            jailSq.applyEffect(p);
+            if (jailSq.isGoToJail()) {
+                allowExtraTurnOnDouble = false;
+                rolledDoubleThisRoll = false;
+                return new SquareOutcome(SquareOutcomeType.SENT_TO_JAIL, p, sq, null, null,
+                        0, 0, false, false, false, false, true, "");
+            }
+            return new SquareOutcome(SquareOutcomeType.VISITING_JAIL, p, sq, null, null,
+                    0, 0, false, false, false, false, false, "");
+        }
+
+        sq.applyEffect(p);
+        if (sq instanceof GoSquare) {
+            return new SquareOutcome(SquareOutcomeType.LANDED_GO, p, sq, null, null,
+                    Player.PASS_GO_REWARD, 0, false, false, false, false, false, "");
+        }
+        return new SquareOutcome(SquareOutcomeType.FREE_PARKING, p, sq, null, null,
+                0, 0, false, false, false, false, false, "");
+    }
+
+    public ActionResult buyAsset(AssetSquare asset) {
+        if (currentTurnPlayer == null || asset == null) {
+            return new ActionResult(false, "Dữ liệu tài sản không hợp lệ.");
+        }
+        if (asset.buyAsset(currentTurnPlayer)) {
+            return new ActionResult(true, currentTurnPlayer.getName() + " đã mua " + asset.getName() + " (-$" + asset.getPrice() + ")");
+        }
+        return new ActionResult(false, "Không đủ $" + asset.getPrice() + " để mua " + asset.getName() + "!");
+    }
+
+    public ActionResult upgradeProperty(PropertySquare prop) {
+        if (currentTurnPlayer == null || prop == null) {
+            return new ActionResult(false, "Dữ liệu ô đất không hợp lệ.");
+        }
+        if (prop.upgrade(currentTurnPlayer)) {
+            return new ActionResult(true, "Nâng cấp thành công " + prop.getName() + " lên Cấp " + prop.getHouseLevel() + " (-$" + prop.getHouseCost() + ")");
+        }
+        String reason = prop.getUpgradeBlockReason(currentTurnPlayer);
+        return new ActionResult(false, reason != null ? reason : "Chưa đủ điều kiện nâng cấp!");
+    }
+
+    public ActionResult sellHouse(PropertySquare prop) {
+        if (currentTurnPlayer == null || prop == null) {
+            return new ActionResult(false, "Dữ liệu ô đất không hợp lệ.");
+        }
+        if (prop.sellHouse(currentTurnPlayer)) {
+            return new ActionResult(true, "Bán nhà tại " + prop.getName() + " (+$" + prop.getSellHouseRefund() + ")");
+        }
+        String reason = prop.getSellHouseBlockReason(currentTurnPlayer);
+        return new ActionResult(false, reason != null ? reason : "Không thể bán nhà lúc này!");
+    }
+
+    public ActionResult mortgageAsset(AssetSquare asset) {
+        if (currentTurnPlayer == null || asset == null) {
+            return new ActionResult(false, "Dữ liệu tài sản không hợp lệ.");
+        }
+        if (asset.mortgage(currentTurnPlayer)) {
+            return new ActionResult(true, "Đã thế chấp \"" + asset.getName() + "\" (+$" + asset.getMortgageValue() + ")");
+        }
+        return new ActionResult(false, "Không thể thế chấp (nhóm màu đang có nhà)!");
+    }
+
+    public ActionResult unmortgageAsset(AssetSquare asset) {
+        if (currentTurnPlayer == null || asset == null) {
+            return new ActionResult(false, "Dữ liệu tài sản không hợp lệ.");
+        }
+        if (asset.unmortgage(currentTurnPlayer)) {
+            return new ActionResult(true, "Đã chuộc lại \"" + asset.getName() + "\" (-$" + asset.getUnmortgageCost() + ")");
+        }
+        return new ActionResult(false, "Cần $" + asset.getUnmortgageCost() + " để chuộc lại!");
+    }
+
+    public ActionResult executeTrade(TradeOffer offer) {
+        TradeValidationResult check = TradeValidator.validate(offer);
+        if (!check.isValid()) {
+            return new ActionResult(false, check.getErrorMessage());
+        }
+        if (TradeExecutor.executeTrade(offer)) {
+            return new ActionResult(true, "Giao dịch thành công: " + offer.getSender().getName() + " ⇄ " + offer.getReceiver().getName() + "!");
+        }
+        return new ActionResult(false, "Giao dịch thất bại trong quá trình thực thi!");
+    }
+
+    /**
+     * Kết thúc lượt hiện tại và chuyển sang người chơi kế tiếp còn trụ lại.
+     */
+    public void endTurn() {
+        checkWinCondition();
+        if (gameOver || activePlayers.isEmpty()) {
+            return;
+        }
+        if (activePlayers.contains(currentTurnPlayer)) {
+            currentPlayerIndex = (activePlayers.indexOf(currentTurnPlayer) + 1) % activePlayers.size();
+        } else {
+            if (currentPlayerIndex >= activePlayers.size()) {
+                currentPlayerIndex = 0;
+            }
+        }
+        currentTurnPlayer = activePlayers.get(currentPlayerIndex);
+        dice.resetConsecutiveDoubles();
+        currentTurnPlayer.resetConsecutiveDoubles();
+        hasRolledThisTurn = false;
+        rolledDoubleThisRoll = false;
+        allowExtraTurnOnDouble = true;
+        turnNumber++;
     }
 
     // =========================================================================
