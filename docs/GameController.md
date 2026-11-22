@@ -251,15 +251,32 @@ handleUnownedAsset(player, assetSquare)
 - Thực thi hiệu ứng (`card.applyEffect(player, activePlayers, board)`)
 - Trả thẻ về cuối bộ nếu không phải thẻ giữ lại (`!card.isKeptByPlayer()`)
 
-Sau khi rút thẻ, `handleCardSquare` kiểm tra nếu vị trí người chơi thay đổi (`newSquare != cardSq && !player.isInJail()`) thì tiếp tục gọi `applySquareEffect(player, newSquare)`:
+Sau khi rút thẻ, `handleCardSquare` thực hiện 2 bước điều phối:
+1. **Kiểm tra và xử lý thiếu nợ / phá sản (`handleCardFinancialShortage`):**
+   - **Nợ Ngân hàng:** Các thẻ phạt cố định (`CH_13`, `CC_03`, `CC_11`, `CC_12`) hoặc phí sửa chữa/bảo trì tài sản (`CH_12`, `CC_14`). Nếu người chơi không đủ tiền mặt, chuyển hết số dư còn lại và gọi `resolveDebtShortage(player, shortage, null)`.
+   - **Nợ người chơi khác:** Thẻ Chủ tịch HĐQT (`CH_16` — trả mỗi người $50) qua `handleChairmanPayout()`. Nếu thiếu tiền trả cho ai, chuyển nốt tiền mặt và gọi `resolveDebtShortage(player, shortage, recipient)`.
+   - **Tiền thuê đặc biệt:** Các thẻ `CH_04`, `CH_05`, `CH_06` khi ô dừng chân đã có chủ sở hữu khác. Nếu thiếu tiền mặt gọi `resolveDebtShortage(player, shortage, owner)`.
+   - Nếu người chơi phá sản sau bước này (`player.isBankrupt()`), kết thúc lượt ngay lập tức.
+2. **Xử lý di chuyển nếu vị trí thay đổi (`newSquare != cardSq && !player.isInJail()`):**
+   - Nếu ô dừng chân là tài sản đã được xử lý tiền thuê đặc biệt ở Bước 1, bỏ qua để không trừ tiền thuê lần 2.
+   - Ngược lại (ô chưa có chủ hoặc các ô di chuyển thông thường), gọi `applySquareEffect(player, newSquare)` để hỏi mua hoặc áp dụng hiệu ứng ô mới.
 
 ```java
 // Trong handleCardSquare:
+int balanceBefore = player.getBalance();
+int posBefore = player.getPosition();
 Card drawnCard = cardSq.applyEffect(player, activePlayers, board);
-// Hiển thị title, description, kiểm tra keptByPlayer...
+
+// Bước 1: Xử lý nợ / phá sản từ thẻ bài
+handleCardFinancialShortage(player, drawnCard, balanceBefore);
+if (player.isBankrupt()) return;
+
+// Bước 2: Xử lý di chuyển đến ô mới
 Square newSquare = board.getSquare(player.getPosition());
-if (newSquare != cardSq && !player.isInJail()) {
-    applySquareEffect(player, newSquare);
+if (player.getPosition() != posBefore && !player.isInJail()) {
+    if (!isSpecialRentHandled(drawnCard, newSquare, player)) {
+        applySquareEffect(player, newSquare);
+    }
 }
 ```
 

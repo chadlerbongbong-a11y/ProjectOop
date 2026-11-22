@@ -173,8 +173,13 @@ public class CardDeck {
                             if (owner != null && owner != p && !util.isMortgaged()) {
                                 int roll = p.getLastDiceRoll() > 0 ? p.getLastDiceRoll() : 7;
                                 int rent = roll * 10;
-                                p.deductMoney(rent);
-                                owner.addMoney(rent);
+                                if (!p.deductMoney(rent)) {
+                                    int avail = p.getBalance();
+                                    p.deductMoney(avail);
+                                    owner.addMoney(avail);
+                                } else {
+                                    owner.addMoney(rent);
+                                }
                             }
                         }
                     }
@@ -194,8 +199,13 @@ public class CardDeck {
                             Player owner = rr.getOwner();
                             if (owner != null && owner != p && !rr.isMortgaged()) {
                                 int rent = rr.calculateRent(p) * 2;
-                                p.deductMoney(rent);
-                                owner.addMoney(rent);
+                                if (!p.deductMoney(rent)) {
+                                    int avail = p.getBalance();
+                                    p.deductMoney(avail);
+                                    owner.addMoney(avail);
+                                } else {
+                                    owner.addMoney(rent);
+                                }
                             }
                         }
                     }
@@ -215,8 +225,13 @@ public class CardDeck {
                             Player owner = rr.getOwner();
                             if (owner != null && owner != p && !rr.isMortgaged()) {
                                 int rent = rr.calculateRent(p) * 2;
-                                p.deductMoney(rent);
-                                owner.addMoney(rent);
+                                if (!p.deductMoney(rent)) {
+                                    int avail = p.getBalance();
+                                    p.deductMoney(avail);
+                                    owner.addMoney(avail);
+                                } else {
+                                    owner.addMoney(rent);
+                                }
                             }
                         }
                     }
@@ -260,13 +275,19 @@ public class CardDeck {
                 "Bảo trì toàn bộ tài sản: Trả $25 cho mỗi căn nhà, $100 cho mỗi khách sạn đang sở hữu.",
                 (p, all, b) -> {
                     int cost = calculateRepairCost(p, 25, 100);
-                    p.deductMoney(cost);
+                    if (!p.deductMoney(cost)) {
+                        p.deductMoney(p.getBalance());
+                    }
                 }));
 
         // CH_13: Phạt vi phạm giao thông ($15)
         deck.addCard(new ActionCard("CH_13", CardType.CHANCE, "Phạt vi phạm giao thông",
                 "Chạy quá tốc độ: Nộp phạt $15 cho Ngân hàng.",
-                (p, all, b) -> p.deductMoney(15)));
+                (p, all, b) -> {
+                    if (!p.deductMoney(15)) {
+                        p.deductMoney(p.getBalance());
+                    }
+                }));
 
         // CH_14: Ngân hàng chia cổ tức ($50)
         deck.addCard(new ActionCard("CH_14", CardType.CHANCE, "Ngân hàng chia cổ tức",
@@ -317,7 +338,11 @@ public class CardDeck {
         // CC_03: Viện phí bác sĩ ($50)
         deck.addCard(new ActionCard("CC_03", CardType.COMMUNITY_CHEST, "Viện phí bác sĩ",
                 "Chi phí khám bệnh bác sĩ: Trả $50.",
-                (p, all, b) -> p.deductMoney(50)));
+                (p, all, b) -> {
+                    if (!p.deductMoney(50)) {
+                        p.deductMoney(p.getBalance());
+                    }
+                }));
 
         // CC_04: Bán cổ phiếu ($50)
         deck.addCard(new ActionCard("CC_04", CardType.COMMUNITY_CHEST, "Bán cổ phiếu",
@@ -369,12 +394,20 @@ public class CardDeck {
         // CC_11: Nộp viện phí bệnh viện ($100)
         deck.addCard(new ActionCard("CC_11", CardType.COMMUNITY_CHEST, "Nộp viện phí bệnh viện",
                 "Viện phí bệnh viện: Trả $100 cho Ngân hàng.",
-                (p, all, b) -> p.deductMoney(100)));
+                (p, all, b) -> {
+                    if (!p.deductMoney(100)) {
+                        p.deductMoney(p.getBalance());
+                    }
+                }));
 
         // CC_12: Nộp học phí ($50)
         deck.addCard(new ActionCard("CC_12", CardType.COMMUNITY_CHEST, "Nộp học phí",
                 "Thanh toán học phí: Trả $50 cho Ngân hàng.",
-                (p, all, b) -> p.deductMoney(50)));
+                (p, all, b) -> {
+                    if (!p.deductMoney(50)) {
+                        p.deductMoney(p.getBalance());
+                    }
+                }));
 
         // CC_13: Thù lao tư vấn ($25)
         deck.addCard(new ActionCard("CC_13", CardType.COMMUNITY_CHEST, "Thù lao tư vấn",
@@ -386,7 +419,9 @@ public class CardDeck {
                 "Đánh thuế tu sửa đường sá: Trả $40 cho mỗi căn nhà và $115 cho mỗi khách sạn.",
                 (p, all, b) -> {
                     int cost = calculateRepairCost(p, 40, 115);
-                    p.deductMoney(cost);
+                    if (!p.deductMoney(cost)) {
+                        p.deductMoney(p.getBalance());
+                    }
                 }));
 
         // CC_15: Giải nhì sắc đẹp ($10)
