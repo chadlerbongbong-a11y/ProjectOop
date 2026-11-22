@@ -119,9 +119,97 @@ public class PropertySquare extends AssetSquare {
         return false;
     }
 
+    /**
+     * Trả về tiền thuê dự kiến tại một cấp nhà nhất định (0..5).
+     */
+    public int getRentAtLevel(int level) {
+        int idx = Math.max(0, Math.min(RENT_MULTIPLIERS.length - 1, level));
+        return baseRent * RENT_MULTIPLIERS[idx];
+    }
+
+    /**
+     * Số tiền hoàn lại khi bán 1 cấp nhà cho Ngân hàng (50% chi phí xây).
+     */
+    public int getSellHouseRefund() {
+        return houseCost / 2;
+    }
+
+    /**
+     * Giải thích lý do nếu người chơi chưa thể nâng cấp ô đất này, hoặc null nếu hợp lệ.
+     */
+    public String getUpgradeBlockReason(Player p) {
+        if (p == null || getOwner() != p) {
+            return "Bạn chưa sở hữu ô đất này — phải mua Cấp 0 (Đất trống) trước.";
+        }
+        if (houseLevel >= 5) {
+            return "Ô đất đã đạt cấp tối đa (Cấp 5: Khách sạn).";
+        }
+        if (isMortgaged()) {
+            return "Ô đất đang bị thế chấp — hãy chuộc lại trước!";
+        }
+        if (colorGroup == null || !p.hasFullColorGroup(colorGroup)) {
+            int ownedCount = (colorGroup == null) ? 0 : p.getOwnedPropertiesByColorGroup(colorGroup).size();
+            int totalInGroup = (colorGroup == null) ? 0 : colorGroup.getTotalProperties();
+            String cgName = (colorGroup == null) ? "không xác định" : colorGroup.getDisplayName();
+            return "Chưa đủ bộ màu " + cgName + " (" + ownedCount + "/" + totalInGroup
+                    + " ô) — phải sở hữu trọn bộ màu mới được xây nhà!";
+        }
+        for (PropertySquare other : p.getOwnedPropertiesByColorGroup(colorGroup)) {
+            if (other.isMortgaged()) {
+                return "Ô \"" + other.getName() + "\" cùng bộ màu đang bị thế chấp — phải chuộc hết cả bộ!";
+            }
+            if (other.getHouseLevel() < this.houseLevel) {
+                return "Luật xây đều tay: Phải nâng \"" + other.getName()
+                        + "\" lên Cấp " + this.houseLevel + " trước!";
+            }
+        }
+        if (p.getBalance() < houseCost) {
+            return "Không đủ tiền nâng nhà (Cần $" + houseCost + ", hiện có $" + p.getBalance() + ").";
+        }
+        return null;
+    }
+
+    /**
+     * Giải thích lý do nếu người chơi chưa thể bán nhà tại ô đất này, hoặc null nếu hợp lệ.
+     */
+    public String getSellHouseBlockReason(Player p) {
+        if (p == null || getOwner() != p) {
+            return "Bạn không sở hữu ô đất này.";
+        }
+        if (houseLevel <= 0) {
+            return "Ô đất chưa có nhà để bán.";
+        }
+        if (colorGroup != null) {
+            for (PropertySquare other : p.getOwnedPropertiesByColorGroup(colorGroup)) {
+                if (other.getHouseLevel() > this.houseLevel) {
+                    return "Luật bán đều tay: Phải bán bớt nhà ở \"" + other.getName()
+                            + "\" (Cấp " + other.getHouseLevel() + ") trước!";
+                }
+            }
+        }
+        return null;
+    }
+
+    public boolean canSellHouse(Player p) {
+        return getSellHouseBlockReason(p) == null;
+    }
+
+    /**
+     * Bán 1 cấp nhà cho Ngân hàng theo luật bán đều tay, hoàn lại 50% giá xây.
+     */
+    public boolean sellHouse(Player p) {
+        if (!canSellHouse(p)) {
+            return false;
+        }
+        houseLevel--;
+        p.addMoney(getSellHouseRefund());
+        return true;
+    }
+
     // 4. GETTER và SETTER
     public int getBaseRent() { return baseRent; }
     public int getHouseLevel() { return houseLevel; }
+    public void setHouseLevel(int houseLevel) { this.houseLevel = houseLevel; }
     public int getHouseCost() { return houseCost; }
     public ColorGroup getColorGroup() { return colorGroup; }
     public void setColorGroup(ColorGroup colorGroup) { this.colorGroup = colorGroup; }

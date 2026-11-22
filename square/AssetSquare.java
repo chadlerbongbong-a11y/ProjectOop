@@ -23,14 +23,10 @@ public abstract class AssetSquare extends Square {
             int rent = calculateRent(p); // Gọi hàm abstract ở đây
 
             if (rent > 0) {
-                if (p.deductMoney(rent)) {
-                    owner.addMoney(rent);
-                }
-                else { // Logic phá sản sau này có thể sẽ khác
-                    owner.addMoney(p.getBalance());
-                    p.deductMoney(p.getBalance());
-                    p.setBankrupt(true);
-                }
+                // Trừ đủ tiền thuê (cho phép số dư âm tạm thời) và chuyển đầy đủ cho chủ sở hữu.
+                // Nếu p.getBalance() < 0, GameController.resolveNegativeBalance() sẽ cưỡng chế thế chấp/bán nhà hoặc phá sản.
+                p.deductMoney(rent);
+                owner.addMoney(rent);
             }
         }
     }
