@@ -19,8 +19,7 @@ Dự án được thiết kế chặt chẽ theo mô hình **MVC (Model - View -
 📦 ProjectOop
 ┣ 📂 Model (Domain Logic)                     # Nghiệp vụ lõi, hoàn toàn độc lập với giao diện
 ┃ ┣ 📂 board                                  # Quản lý bàn cờ 40 ô địa danh Việt Nam & bộ bài
-┃ ┃ ┣ 📜 Board.java
-┃ ┃ ┗ 📜 RULES.md
+┃ ┃ ┗ 📜 Board.java
 ┃ ┣ 📂 square                                 # Hệ thống 40 ô cờ đa hình (Polymorphism)
 ┃ ┃ ┣ 📜 Square.java                          # Lớp trừu tượng cơ sở (Abstract Class)
 ┃ ┃ ┣ 📜 AssetSquare.java                     # Lớp cha cho tài sản (mua, thế chấp, tính tiền thuê)
@@ -77,9 +76,12 @@ Dự án được thiết kế chặt chẽ theo mô hình **MVC (Model - View -
 ┣ 📂 docs                                     # Tài liệu đặc tả kỹ thuật & phân tích thiết kế
 ┃ ┣ 📜 GameController.md
 ┃ ┣ 📜 Kiến trúc hệ thống (Architecture).md
+┃ ┣ 📜 Quy ước chung về Card.md
+┃ ┣ 📜 Quy ước chung về Square.md
 ┃ ┣ 📜 Quy ước chung về giao dịch (trade).md
 ┃ ┣ 📜 Quy ước chung về phá sản (bankruptcy).md
 ┃ ┣ 📜 Quy ước về UI.md
+┃ ┣ 📜 RULES.md
 ┃ ┗ 📜 Tiến độ công việc.md
 ┣ 📜 run_game.bat                             # Script biên dịch và khởi chạy bản đồ họa Swing
 ┗ 📜 README.md                                # Tài liệu tổng quan dự án
@@ -187,7 +189,7 @@ java -cp out ProjectOop.GameController
 Để tra cứu chi tiết hơn về các đặc tả thiết kế và quy ước nghiệp vụ của dự án, vui lòng tham khảo các tài liệu sau:
 
 - [Kiến trúc hệ thống (Architecture).md](Ki%E1%BA%BFn%20tr%C3%BAc%20h%E1%BB%87%20th%E1%BB%91ng%20(Architecture).md) — Sơ đồ kiến trúc tổng thể, mô hình lớp UML và quy trình tương tác Sequence.
-- [board/RULES.md](../board/RULES.md) — Bộ luật trò chơi Cờ Tỷ Phú và thông số chi tiết của 40 ô cờ.
+- [docs/RULES.md](RULES.md) — Bộ luật trò chơi Cờ Tỷ Phú và thông số chi tiết của 40 ô cờ.
 - [docs/GameController.md](GameController.md) — Đặc tả máy trạng thái (State Machine) và luồng điều khiển vòng lặp Console.
 - [docs/Quy ước chung về phá sản (bankruptcy).md](Quy%20%C6%B0%E1%BB%9Bc%20chung%20v%E1%BB%81%20ph%C3%A1%20s%E1%BA%A3n%20(bankruptcy).md) — Quy ước cứu nợ bằng thế chấp cưỡng chế và trình tự xử lý phá sản.
 - [docs/Quy ước chung về giao dịch (trade).md](Quy%20%C6%B0%E1%BB%9Bc%20chung%20v%E1%BB%81%20giao%20d%E1%BB%8Bch%20(trade).md) — Đặc tả kiểm tra tính hợp lệ và hoán đổi nguyên tử trong giao dịch.
