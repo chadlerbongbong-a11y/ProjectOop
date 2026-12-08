@@ -43,8 +43,13 @@ public final class OutcomePresenter {
             case JAIL_MANDATORY_BAIL_MOVED -> {
                 state.showExtraTurnSplash = false;
                 state.autoEndTurnAfterModal = false;
-                state.addLog("⌛ Lượt tù thứ 3: " + activeP.getName() + " bắt buộc nộp $" + JailSquare.BAIL_AMOUNT + " ra tù và đi " + out.steps() + " bước.");
-                state.showBoardNotice("⌛ Lượt tù 3: Bắt buộc nộp $" + JailSquare.BAIL_AMOUNT + ", ra tù & đi " + out.steps() + " bước!");
+                String noteSuffix = (out.autoMortgaged() && out.detailNote() != null && !out.detailNote().isEmpty())
+                        ? (" (" + out.detailNote() + ")")
+                        : "";
+                state.addLog("⌛ Lượt tù thứ 3: " + activeP.getName() + " bắt buộc nộp $" + JailSquare.BAIL_AMOUNT
+                        + " ra tù và đi " + out.steps() + " bước." + noteSuffix);
+                state.showBoardNotice("⌛ Lượt tù 3: Bắt buộc nộp $" + JailSquare.BAIL_AMOUNT
+                        + ", ra tù & đi " + out.steps() + " bước!" + noteSuffix);
                 return true;
             }
             case JAIL_BAIL_BANKRUPT -> {

@@ -156,7 +156,9 @@ public class Player {
     public void setBankrupt(boolean isBankrupt) { this.isBankrupt = isBankrupt; }
     public List<AssetSquare> getOwnedAssets() { return ownedAssets; }
     public void addAsset(AssetSquare asset) {
-        this.ownedAssets.add(asset);
+        if (asset != null && !this.ownedAssets.contains(asset)) {
+            this.ownedAssets.add(asset);
+        }
     }
     public boolean removeAsset(AssetSquare asset) {
         return this.ownedAssets.remove(asset);
@@ -225,8 +227,11 @@ public class Player {
     public int getNetWorth() {
         int total = this.balance;
         for (AssetSquare asset : ownedAssets) {
-            if (asset.canMortgage(this)) {
+            if (!asset.isMortgaged()) {
                 total += asset.getMortgageValue();
+            }
+            if (asset instanceof PropertySquare prop && prop.getHouseLevel() > 0) {
+                total += prop.getHouseLevel() * prop.getSellHouseRefund();
             }
         }
         return total;

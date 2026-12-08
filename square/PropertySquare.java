@@ -79,34 +79,7 @@ public class PropertySquare extends AssetSquare {
 
     // Kiểm tra có thể nâng cấp
     public boolean canUpgrade(Player p) {
-        // Phải là chủ sở hữu, chưa đạt cấp tối đa (5: khách sạn) và có đủ tiền
-        if (getOwner() != p || houseLevel >= 5 || p.getBalance() < houseCost) {
-            return false;
-        }
-
-        // Không thể nâng cấp nếu bản thân ô này đang bị thế chấp
-        if (isMortgaged()) {
-            return false;
-        }
-
-        // Phải sở hữu đủ các ô cùng ColorGroup
-        if (colorGroup == null || !p.hasFullColorGroup(colorGroup)) {
-            return false;
-        }
-
-        List<PropertySquare> groupProperties = p.getOwnedPropertiesByColorGroup(colorGroup);
-        for (PropertySquare prop : groupProperties) {
-            // Không được nâng cấp nếu có ô cùng bộ màu đang bị thế chấp
-            if (prop.isMortgaged()) {
-                return false;
-            }
-            // Quy tắc xây đều tay: không được nâng cấp nếu có ô khác cùng bộ màu có số nhà thấp hơn ô này
-            if (prop.getHouseLevel() < this.houseLevel) {
-                return false;
-            }
-        }
-
-        return true;
+        return getUpgradeBlockReason(p) == null;
     }
 
     // Thực hiện nâng cấp nhà/khách sạn (tạm thời nâng 1 cấp 1 lần)

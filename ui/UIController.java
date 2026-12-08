@@ -148,8 +148,11 @@ public final class UIController {
     // =========================================================================
 
     public void onPayJailBail() {
+        if (state.subState != BoardSubState.WAIT_ROLL) return;
         GameController gc = state.getGameController();
+        if (gc == null || gc.isGameOver()) return;
         Player activeP = gc.getCurrentPlayer();
+        if (activeP == null || activeP.isBankrupt()) return;
         ActionResult res = gc.payJailBail();
         if (res.success()) {
             state.addLog("💸 " + activeP.getName() + " nộp $" + JailSquare.BAIL_AMOUNT + " ra tù trước khi tung.");
@@ -161,8 +164,11 @@ public final class UIController {
     }
 
     public void onUseJailCard() {
+        if (state.subState != BoardSubState.WAIT_ROLL) return;
         GameController gc = state.getGameController();
+        if (gc == null || gc.isGameOver()) return;
         Player activeP = gc.getCurrentPlayer();
+        if (activeP == null || activeP.isBankrupt()) return;
         ActionResult res = gc.useJailFreeCard();
         if (res.success()) {
             state.addLog("★ " + activeP.getName() + " dùng Thẻ Ra Tù miễn phí trước khi tung.");
@@ -175,11 +181,15 @@ public final class UIController {
 
     public void onRollDiceClicked() {
         if (state.subState != BoardSubState.WAIT_ROLL) return;
+        GameController gc = state.getGameController();
+        if (gc == null || gc.isGameOver()) return;
+        Player activeP = gc.getCurrentPlayer();
+        if (activeP == null || activeP.isBankrupt()) return;
         state.autoEndTurnAfterModal = false;
         state.passedGoThisTurn = false;
         state.passGoRewardThisTurn = 0;
 
-        DiceRollPreview preview = state.getGameController().rollDiceForTurn();
+        DiceRollPreview preview = gc.rollDiceForTurn();
         state.lastDie1 = preview.die1();
         state.lastDie2 = preview.die2();
         state.showExtraTurnSplash = preview.showExtraTurnBadge();
@@ -244,22 +254,24 @@ public final class UIController {
     }
 
     public void onFinishModal() {
-        if (state.pendingPostModalRedirect) {
-            state.pendingPostModalRedirect = false;
-            resolveLandedSquare();
-            return;
-        }
-
         GameController gc = state.getGameController();
-        if (gc.checkWinCondition()) {
+        if (gc != null && gc.checkWinCondition()) {
+            state.pendingPostModalRedirect = false;
             state.autoEndTurnAfterModal = false;
             state.subState = BoardSubState.MODAL_GAME_OVER;
             notifyHotspotsChanged();
             return;
         }
 
+        if (state.pendingPostModalRedirect) {
+            state.pendingPostModalRedirect = false;
+            resolveLandedSquare();
+            return;
+        }
+
+        if (gc == null) return;
         Player activeP = gc.getCurrentPlayer();
-        if (activeP.isBankrupt() || state.autoEndTurnAfterModal) {
+        if (activeP == null || activeP.isBankrupt() || state.autoEndTurnAfterModal) {
             state.autoEndTurnAfterModal = false;
             onEndTurn();
             return;

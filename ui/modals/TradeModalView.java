@@ -38,6 +38,12 @@ public class TradeModalView {
     public void buildHotspots(List<Hotspot> hotspots, Runnable rebuildCallback) {
         int mx = 90, my = 76, mw = 1100, mh = 544;
         Player sender = state.getCurrentPlayer();
+        if (sender == null) {
+            hotspots.add(new Hotspot("trade_close", mx + mw - 182, my + mh - 56, 160, 42,
+                    controller::closeCurrentDockModal,
+                    (g, h) -> drawButton3D(g, h, "✕ ĐÓNG", new Color(165, 65, 65), true)));
+            return;
+        }
         Player receiver = controller.getSelectedTradePartner();
 
         state.tradeOfferedAssets.removeIf(a -> !controller.isAssetTradable(sender, a));
@@ -234,6 +240,7 @@ public class TradeModalView {
         drawRoundedGlassPanel(g, mx, my, mw, mh, 20, new Color(18, 28, 44, 248), new Color(235, 145, 45));
 
         Player sender = state.getCurrentPlayer();
+        if (sender == null) return;
         Player receiver = controller.getSelectedTradePartner();
 
         if (state.tradeAwaitingConfirm && receiver != null) {

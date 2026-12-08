@@ -38,71 +38,73 @@ public class ManageAssetsModalView {
     public void buildHotspots(List<Hotspot> hotspots, Runnable rebuildCallback) {
         int mx = 150, my = 86, mw = 980, mh = 524;
         Player activeP = state.getCurrentPlayer();
-        List<AssetSquare> owned = activeP.getOwnedAssets();
-        int pageSize = 7;
-        int totalPages = Math.max(1, (owned.size() + pageSize - 1) / pageSize);
-        if (state.managePage >= totalPages) state.managePage = totalPages - 1;
-        if (state.managePage < 0) state.managePage = 0;
+        if (activeP != null) {
+            List<AssetSquare> owned = activeP.getOwnedAssets();
+            int pageSize = 7;
+            int totalPages = Math.max(1, (owned.size() + pageSize - 1) / pageSize);
+            if (state.managePage >= totalPages) state.managePage = totalPages - 1;
+            if (state.managePage < 0) state.managePage = 0;
 
-        if (!owned.isEmpty()) {
-            if (state.manageSelectedIdx >= owned.size()) state.manageSelectedIdx = 0;
-            int start = state.managePage * pageSize;
-            int end = Math.min(owned.size(), start + pageSize);
-            for (int i = start; i < end; i++) {
-                final int idx = i;
-                int row = i - start;
-                int iy = my + 78 + row * 52;
-                hotspots.add(new Hotspot("manage_item_" + i, mx + 24, iy, 444, 46, () -> {
-                    state.manageSelectedIdx = idx;
-                    state.manageFeedback = "";
-                    rebuildCallback.run();
-                }, null));
-            }
-
-            if (totalPages > 1) {
-                hotspots.add(new Hotspot("manage_prev", mx + 24, my + 452, 110, 38, () -> {
-                    if (state.managePage > 0) {
-                        state.managePage--;
-                        state.manageSelectedIdx = state.managePage * pageSize;
+            if (!owned.isEmpty()) {
+                if (state.manageSelectedIdx >= owned.size()) state.manageSelectedIdx = 0;
+                int start = state.managePage * pageSize;
+                int end = Math.min(owned.size(), start + pageSize);
+                for (int i = start; i < end; i++) {
+                    final int idx = i;
+                    int row = i - start;
+                    int iy = my + 78 + row * 52;
+                    hotspots.add(new Hotspot("manage_item_" + i, mx + 24, iy, 444, 46, () -> {
+                        state.manageSelectedIdx = idx;
+                        state.manageFeedback = "";
                         rebuildCallback.run();
-                    }
-                }, (g, h) -> drawButton3D(g, h, "◀ Trước", new Color(55, 75, 105), state.managePage > 0)));
+                    }, null));
+                }
 
-                hotspots.add(new Hotspot("manage_next", mx + 358, my + 452, 110, 38, () -> {
-                    if (state.managePage < totalPages - 1) {
-                        state.managePage++;
-                        state.manageSelectedIdx = state.managePage * pageSize;
-                        rebuildCallback.run();
-                    }
-                }, (g, h) -> drawButton3D(g, h, "Sau ▶", new Color(55, 75, 105), state.managePage < totalPages - 1)));
+                if (totalPages > 1) {
+                    hotspots.add(new Hotspot("manage_prev", mx + 24, my + 452, 110, 38, () -> {
+                        if (state.managePage > 0) {
+                            state.managePage--;
+                            state.manageSelectedIdx = state.managePage * pageSize;
+                            rebuildCallback.run();
+                        }
+                    }, (g, h) -> drawButton3D(g, h, "◀ Trước", new Color(55, 75, 105), state.managePage > 0)));
+
+                    hotspots.add(new Hotspot("manage_next", mx + 358, my + 452, 110, 38, () -> {
+                        if (state.managePage < totalPages - 1) {
+                            state.managePage++;
+                            state.manageSelectedIdx = state.managePage * pageSize;
+                            rebuildCallback.run();
+                        }
+                    }, (g, h) -> drawButton3D(g, h, "Sau ▶", new Color(55, 75, 105), state.managePage < totalPages - 1)));
+                }
+
+                AssetSquare sel = owned.get(state.manageSelectedIdx);
+                if (sel instanceof PropertySquare prop) {
+                    boolean canUp = prop.canUpgrade(activeP);
+                    hotspots.add(new Hotspot("manage_upgrade", mx + 498, my + 340, 212, 46,
+                            () -> controller.onManageUpgrade(prop),
+                            (g, h) -> drawButton3D(g, h, "▲ Nâng cấp (-$" + prop.getHouseCost() + ")",
+                                    canUp ? new Color(45, 165, 85) : new Color(90, 98, 112), canUp)));
+
+                    boolean canDown = prop.canSellHouse(activeP);
+                    int refund = prop.getSellHouseRefund();
+                    hotspots.add(new Hotspot("manage_downgrade", mx + 724, my + 340, 212, 46,
+                            () -> controller.onManageSellHouse(prop),
+                            (g, h) -> drawButton3D(g, h, "▼ Bán nhà (+$" + refund + ")",
+                                    canDown ? new Color(210, 130, 35) : new Color(90, 98, 112), canDown)));
+                }
+
+                boolean isMortgaged = sel.isMortgaged();
+                boolean canMortAction = isMortgaged ? sel.canUnmortgage(activeP) : sel.canMortgage(activeP);
+                String mortLabel = isMortgaged
+                        ? ("✓ Chuộc lại (-$" + sel.getUnmortgageCost() + ")")
+                        : ("◆ Thế chấp (+$" + sel.getMortgageValue() + ")");
+
+                hotspots.add(new Hotspot("manage_mortgage", mx + 498, my + 398, 438, 46,
+                        () -> controller.onManageToggleMortgage(sel),
+                        (g, h) -> drawButton3D(g, h, mortLabel,
+                                canMortAction ? new Color(55, 115, 175) : new Color(95, 100, 112), canMortAction)));
             }
-
-            AssetSquare sel = owned.get(state.manageSelectedIdx);
-            if (sel instanceof PropertySquare prop) {
-                boolean canUp = prop.canUpgrade(activeP);
-                hotspots.add(new Hotspot("manage_upgrade", mx + 498, my + 340, 212, 46,
-                        () -> controller.onManageUpgrade(prop),
-                        (g, h) -> drawButton3D(g, h, "▲ Nâng cấp (-$" + prop.getHouseCost() + ")",
-                                canUp ? new Color(45, 165, 85) : new Color(90, 98, 112), canUp)));
-
-                boolean canDown = prop.canSellHouse(activeP);
-                int refund = prop.getSellHouseRefund();
-                hotspots.add(new Hotspot("manage_downgrade", mx + 724, my + 340, 212, 46,
-                        () -> controller.onManageSellHouse(prop),
-                        (g, h) -> drawButton3D(g, h, "▼ Bán nhà (+$" + refund + ")",
-                                canDown ? new Color(210, 130, 35) : new Color(90, 98, 112), canDown)));
-            }
-
-            boolean isMortgaged = sel.isMortgaged();
-            boolean canMortAction = isMortgaged ? sel.canUnmortgage(activeP) : sel.canMortgage(activeP);
-            String mortLabel = isMortgaged
-                    ? ("✓ Chuộc lại (-$" + sel.getUnmortgageCost() + ")")
-                    : ("◆ Thế chấp (+$" + sel.getMortgageValue() + ")");
-
-            hotspots.add(new Hotspot("manage_mortgage", mx + 498, my + 398, 438, 46,
-                    () -> controller.onManageToggleMortgage(sel),
-                    (g, h) -> drawButton3D(g, h, mortLabel,
-                            canMortAction ? new Color(55, 115, 175) : new Color(95, 100, 112), canMortAction)));
         }
 
         hotspots.add(new Hotspot("manage_close", mx + mw - 184, my + mh - 56, 160, 42,
@@ -118,6 +120,7 @@ public class ManageAssetsModalView {
         drawRoundedGlassPanel(g, mx, my, mw, mh, 20, new Color(18, 28, 44, 248), new Color(65, 195, 205));
 
         Player activeP = state.getCurrentPlayer();
+        if (activeP == null) return;
         g.setPaint(new GradientPaint(mx + 14, my + 12, new Color(36, 115, 130), mx + mw - 14, my + 60, new Color(22, 68, 86)));
         g.fillRoundRect(mx + 14, my + 12, mw - 28, 48, 12, 12);
         drawOutlinedText(g, "QUẢN LÝ TÀI SẢN CÁ NHÂN — " + activeP.getName().toUpperCase(),

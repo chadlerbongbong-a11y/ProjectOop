@@ -119,16 +119,32 @@ public class AssetLoader {
         String[] candidates = {
             ".",
             "ProjectOop",
-            "..",
-            "d:/Code/Github/OOP Project/OOP/ProjectOop"
+            ".."
         };
         for (String c : candidates) {
             File f = new File(c);
-            if (new File(f, "board").isDirectory() && new File(f, "square").isDirectory()) {
+            if (isProjectRoot(f)) {
                 return f;
             }
         }
+        try {
+            File codeLoc = new File(AssetLoader.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            File cur = codeLoc.isDirectory() ? codeLoc : codeLoc.getParentFile();
+            for (int i = 0; i < 4 && cur != null; i++) {
+                if (isProjectRoot(cur)) {
+                    return cur;
+                }
+                cur = cur.getParentFile();
+            }
+        } catch (Exception ignored) {
+        }
         return new File(".");
+    }
+
+    private boolean isProjectRoot(File dir) {
+        return dir != null
+                && new File(dir, "board").isDirectory()
+                && new File(dir, "square").isDirectory();
     }
 
     private File resolveAssetFile(String relativePath) {

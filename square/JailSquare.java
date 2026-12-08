@@ -30,7 +30,7 @@ public class JailSquare extends Square {
 
     // Lựa chọn 1: Nộp tiền bảo lãnh để ra tù ngay lập tức
     public boolean payBail(Player p) {
-        if(p.isInJail() && p.getBalance() >= BAIL_AMOUNT) {
+        if (p != null && p.isInJail() && p.getBalance() >= BAIL_AMOUNT) {
             p.deductMoney(BAIL_AMOUNT);
             p.releaseFromJail();
             return true;
@@ -40,7 +40,7 @@ public class JailSquare extends Square {
 
     // Lựa chọn 2: Dùng thẻ miễn phí ra tù (nếu có)
     public boolean useTicketToFree(Player p) {
-        if(p.isInJail() && p.useOutOfJailTicket()) {
+        if (p != null && p.isInJail() && p.useOutOfJailTicket()) {
             p.releaseFromJail();
             return true;
         }

@@ -23,7 +23,7 @@ public class UtilitySquare extends AssetSquare {
         }
 
         int utilityCount = countOwnedUtilities();
-        int diceRoll = visitor.getLastDiceRoll();
+        int diceRoll = (visitor != null) ? visitor.getLastDiceRoll() : 0;
 
         // Dùng bảng tra cứu để tính tiền thuê nhà
         int index = Math.min(utilityCount, RENT_MULTIPLIERS_BY_COUNT.length - 1); // Chặn chỉ số an toàn, tối đa lấy phần tử cuối cùng của mảng

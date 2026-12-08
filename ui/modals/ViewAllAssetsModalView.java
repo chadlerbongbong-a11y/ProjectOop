@@ -51,7 +51,7 @@ public class ViewAllAssetsModalView {
                 state.viewFilterPlayerIdx = idx;
                 state.viewPage = 0;
                 rebuildCallback.run();
-            }, (g, h) -> drawButton3D(g, h, s.name + " (" + s.player.getOwnedAssets().size() + ")",
+            }, (g, h) -> drawButton3D(g, h, s.name + " (" + (s.player != null ? s.player.getOwnedAssets().size() : 0) + ")",
                     active ? AssetLoader.TOKEN_COLORS[s.tokenIdx] : new Color(45, 58, 78), active)));
         }
 
@@ -99,18 +99,32 @@ public class ViewAllAssetsModalView {
         if (state.viewFilterPlayerIdx >= 0 && state.viewFilterPlayerIdx < state.playerCount) {
             PlayerProfile s = state.profiles.get(state.viewFilterPlayerIdx);
             Player p = s.player;
-            String detail = String.format("%s  •  Tiền mặt: $%d  •  Tổng giá trị tài sản: $%d  •  Tài sản thế chấp ròng (NetWorth): $%d  •  Sở hữu: %d ô  •  Vé ra tù: %d",
-                    s.name.toUpperCase(), p.getBalance(), p.getTotalAssetValue(),
-                    p.getNetWorth(), p.getOwnedAssets().size(), p.getOutOfJailTicket());
-            drawCenteredOutlinedText(g, detail, mx + 26, sumY, mw - 52, 44, F_SMALL, new Color(255, 228, 120), Color.BLACK);
+            if (p != null) {
+                String detail = p.isBankrupt()
+                        ? String.format("%s  •  ĐÃ PHÁ SẢN  •  Không còn tiền mặt và tài sản", s.name.toUpperCase())
+                        : String.format("%s  •  Tiền mặt: $%d  •  Tổng giá trị tài sản: $%d  •  Tài sản thế chấp ròng (NetWorth): $%d  •  Sở hữu: %d ô  •  Vé ra tù: %d",
+                                s.name.toUpperCase(), p.getBalance(), p.getTotalAssetValue(),
+                                p.getNetWorth(), p.getOwnedAssets().size(), p.getOutOfJailTicket());
+                drawCenteredOutlinedText(g, detail, mx + 26, sumY, mw - 52, 44, F_SMALL,
+                        p.isBankrupt() ? new Color(255, 130, 130) : new Color(255, 228, 120), Color.BLACK);
+            }
         } else {
             int slotW = (mw - 60) / state.playerCount;
             for (int i = 0; i < state.playerCount; i++) {
                 PlayerProfile s = state.profiles.get(i);
                 Player p = s.player;
-                String txt = s.name + ": $" + p.getBalance() + " | Tổng $" + p.getTotalAssetValue() + " (" + p.getOwnedAssets().size() + " ô)";
-                drawCenteredOutlinedText(g, txt, mx + 30 + i * slotW, sumY, slotW, 44,
-                        F_TINY, AssetLoader.TOKEN_COLORS[s.tokenIdx].brighter(), Color.BLACK);
+                if (p == null) continue;
+                String txt = p.isBankrupt()
+                        ? (s.name + ": PHÁ SẢN")
+                        : (state.playerCount >= 5
+                                ? (s.name + ": $" + p.getBalance() + " (" + p.getOwnedAssets().size() + " ô)")
+                                : (s.name + ": $" + p.getBalance() + " | Tổng $" + p.getTotalAssetValue() + " (" + p.getOwnedAssets().size() + " ô)"));
+                java.awt.Font f = F_TINY;
+                while (f.getSize() > 9 && measureSmartWidth(g, f, txt) > slotW - 8) {
+                    f = uiFont(f.getStyle(), f.getSize() - 1);
+                }
+                Color c = p.isBankrupt() ? new Color(255, 130, 130) : AssetLoader.TOKEN_COLORS[s.tokenIdx].brighter();
+                drawCenteredOutlinedText(g, txt, mx + 30 + i * slotW, sumY, slotW, 44, f, c, Color.BLACK);
             }
         }
 

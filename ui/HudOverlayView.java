@@ -89,14 +89,19 @@ public class HudOverlayView {
 
     public void paintTopPlayersBar(Graphics2D g) {
         Font fTotal = uiFont(Font.BOLD, 11);
-        int activeIdx = state.getActiveProfileIndex();
+        int highlightIdx = state.getActiveProfileIndex();
+        if (state.subState == UIViewState.BoardSubState.MODAL_GAME_OVER) {
+            Player winner = state.getWinner();
+            PlayerProfile winProf = state.findProfile(winner);
+            highlightIdx = (winProf != null) ? state.profiles.indexOf(winProf) : -1;
+        }
         for (int i = 0; i < state.playerCount; i++) {
             Rectangle2D.Double r = getTopPillBounds(i);
             int x = (int) r.x, y = (int) r.y, w = (int) r.width, h = (int) r.height;
             PlayerProfile slot = state.profiles.get(i);
             Player p = slot.player;
             Color pCol = AssetLoader.TOKEN_COLORS[slot.tokenIdx];
-            boolean isTurn = (i == activeIdx);
+            boolean isTurn = (i == highlightIdx);
             boolean bankrupt = (p != null && p.isBankrupt());
 
             if (isTurn) {
@@ -169,9 +174,11 @@ public class HudOverlayView {
         g.setStroke(new BasicStroke(2f));
         g.drawRoundRect(315, 628, 650, 74, 14, 14);
 
-        Player activeP = state.getCurrentPlayer();
-        PlayerProfile activeProfile = state.getActiveProfile();
-        String turnLine1 = "Lượt " + state.getTurnNumber() + " của";
+        boolean isGameOver = (state.subState == UIViewState.BoardSubState.MODAL_GAME_OVER);
+        Player winner = isGameOver ? state.getWinner() : null;
+        Player activeP = (isGameOver && winner != null) ? winner : state.getCurrentPlayer();
+        PlayerProfile activeProfile = (isGameOver && winner != null) ? state.findProfile(winner) : state.getActiveProfile();
+        String turnLine1 = (isGameOver && winner != null) ? "Người chiến thắng" : ("Lượt " + state.getTurnNumber() + " của");
         String turnLine2 = (activeP != null) ? activeP.getName() : "";
 
         Font fTurnTop = uiFont(Font.BOLD, 22);

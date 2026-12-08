@@ -285,6 +285,7 @@ public class BoardView {
         PlayerProfile activeSlot = state.getActiveProfile();
         if (activeSlot == null || activeSlot.player == null) return;
         Player activeP = activeSlot.player;
+        if (activeP.isBankrupt() && state.subState == BoardSubState.MODAL_GAME_OVER) return;
 
         Point2D posPt;
         double hopArc = 0;

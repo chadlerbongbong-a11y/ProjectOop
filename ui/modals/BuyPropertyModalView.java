@@ -38,7 +38,15 @@ public class BuyPropertyModalView {
 
     public void buildHotspots(List<Hotspot> hotspots, Runnable rebuildCallback) {
         Player activeP = state.getCurrentPlayer();
-        Square sq = state.getBoard().getSquare(activeP.getPosition());
+        Square sq = (activeP != null && state.getBoard() != null)
+                ? state.getBoard().getSquare(activeP.getPosition())
+                : null;
+        if (activeP == null || !(sq instanceof AssetSquare assetSq)) {
+            hotspots.add(new Hotspot("modal_skip_buy", 854, 536, 166, 56,
+                    controller::onFinishModal,
+                    (g, h) -> drawButton3D(g, h, "⏭ BỎ QUA", new Color(95, 108, 128), true)));
+            return;
+        }
 
         if (sq instanceof PropertySquare prop) {
             int allowedLevel = (prop.getOwner() == null) ? 0 : Math.min(5, prop.getHouseLevel() + 1);
@@ -68,10 +76,10 @@ public class BuyPropertyModalView {
         boolean isOwnedUpgrade = (sq instanceof PropertySquare prop && prop.getOwner() == activeP);
         int cost = (sq instanceof PropertySquare prop)
                 ? (isOwnedUpgrade ? prop.getHouseCost() : prop.getPrice())
-                : ((AssetSquare) sq).getPrice();
+                : assetSq.getPrice();
         boolean canConfirm = (sq instanceof PropertySquare prop)
                 ? (isOwnedUpgrade ? prop.canUpgrade(activeP) : prop.canBuy(activeP))
-                : ((AssetSquare) sq).canBuy(activeP);
+                : assetSq.canBuy(activeP);
 
         String buyLabel;
         if (sq instanceof PropertySquare) {
@@ -103,9 +111,10 @@ public class BuyPropertyModalView {
         drawRoundedGlassPanel(g, mx, my, mw, mh, 20, new Color(20, 28, 42, 248), new Color(245, 195, 65));
 
         PlayerProfile activeSlot = state.getActiveProfile();
+        if (activeSlot == null || activeSlot.player == null || state.getBoard() == null) return;
         Player activeP = activeSlot.player;
         Square sq = state.getBoard().getSquare(activeP.getPosition());
-        AssetSquare asset = (AssetSquare) sq;
+        if (!(sq instanceof AssetSquare asset)) return;
 
         Color headerCol = (sq instanceof PropertySquare prop)
                 ? AssetLoader.awtColorFor(prop.getColorGroup())

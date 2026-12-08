@@ -33,7 +33,7 @@ public abstract class AssetSquare extends Square {
 
     // Kiểm tra có thể mua ô này không
     public boolean canBuy(Player p) {
-        return owner == null && p.getBalance() >= price;
+        return p != null && owner == null && p.getBalance() >= price;
     }
 
     public boolean buyAsset(Player p) {
